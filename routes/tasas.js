@@ -44,9 +44,11 @@ let cacheRef = null, cacheAt = 0;
 // { bcv, paralelo, oficial } → cada una { valor, fecha } o null si la API no respondió
 async function referencias({ fresca = false } = {}) {
   if (!fresca && cacheRef && Date.now() - cacheAt < 10 * 60000) return cacheRef;
-  const [ve, co] = await Promise.allSettled([
+  const [ve, co, trm] = await Promise.allSettled([
     traer('https://ve.dolarapi.com/v1/dolares'),
     traer('https://co.dolarapi.com/v1/cotizaciones/usd'),
+    // TRM oficial de la Superfinanciera (datos abiertos del gobierno): la "legal" del día
+    traer('https://www.datos.gov.co/resource/32sa-8pi3.json?$order=vigenciadesde%20DESC&$limit=5'),
   ]);
   const out = { bcv: null, paralelo: null, oficial: null, consultado_at: new Date().toISOString() };
   if (ve.status === 'fulfilled' && Array.isArray(ve.value)) {
@@ -56,7 +58,15 @@ async function referencias({ fresca = false } = {}) {
       if (valor > 0) out[clave] = { valor: +valor.toFixed(2), fecha: d.fechaActualizacion || null };
     }
   }
-  if (co.status === 'fulfilled' && co.value) {
+  // Primero la TRM oficial vigente hoy (la de mañana se publica la tarde antes: se salta)
+  if (trm.status === 'fulfilled' && Array.isArray(trm.value)) {
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });   // AAAA-MM-DD
+    const d = trm.value.find((x) => String(x.vigenciadesde || '').slice(0, 10) <= hoy);
+    const valor = Number(d?.valor) || 0;
+    if (valor > 0) out.oficial = { valor: Math.round(valor), fecha: d.vigenciadesde || null };
+  }
+  // Respaldo: dolarapi (ojo, a veces se queda pegada días sin actualizar)
+  if (!out.oficial && co.status === 'fulfilled' && co.value) {
     const c = Number(co.value.compra), v = Number(co.value.venta);
     const valor = c > 0 && v > 0 ? (c + v) / 2 : (v || c || 0);
     if (valor > 0) out.oficial = { valor: Math.round(valor), fecha: co.value.fechaActualizacion || null };

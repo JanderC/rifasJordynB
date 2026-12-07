@@ -261,8 +261,17 @@ async function panel(rifaId) {
   const turnos = await pool.query(`SELECT turno, enviados FROM wa_vendedores_turnos WHERE rifa_id = $1 ORDER BY turno DESC LIMIT 5`, [rifaId]);
   const jids = conNumeros.filter((v) => v.telefono).map((v) => envios.aJid(v.telefono));
   const escribieron = jids.length ? (await pool.query(`SELECT DISTINCT jid FROM wa_chat_mensajes WHERE jid = ANY($1) AND NOT de_mi`, [jids])).rowCount : 0;
+  // Cuántos vendedores (y con teléfono) hay por ciudad, para poder filtrar al enviar
+  const porCiudad = {};
+  for (const v of conNumeros) {
+    const clave = v.ubicacion || '';
+    (porCiudad[clave] ||= { ubicacion: v.ubicacion || null, total: 0, con_telefono: 0 });
+    porCiudad[clave].total += 1;
+    if (v.telefono) porCiudad[clave].con_telefono += 1;
+  }
   return {
     ubicaciones: [...new Set(conNumeros.map((v) => v.ubicacion).filter(Boolean))].sort(),
+    ubicaciones_detalle: Object.values(porCiudad).sort((a, b) => String(a.ubicacion || '~').localeCompare(String(b.ubicacion || '~'), 'es')),
     con_telefono: jids.length,
     sin_telefono: conNumeros.length - jids.length,
     sin_ubicacion: conNumeros.filter((v) => !v.ubicacion).length,
@@ -353,14 +362,18 @@ setInterval(() => {
 // ── Difundir ya un mensaje (y/o una imagen) a TODOS los vendedores de la rifa ──
 // imagenUrl: una imagen fija para todos (p. ej. el resultado); si no, y con conImagenCiudad,
 // la publicidad de su ciudad. mensaje: opcional, con las mismas variables del automático.
-async function enviarATodos(rifaId, { mensaje = '', imagenUrl = null, conImagenCiudad = false } = {}) {
+// ubicaciones: lista de ciudades a las que mandar (vacío/null = todas). '' en la lista = los sin ciudad.
+async function enviarATodos(rifaId, { mensaje = '', imagenUrl = null, conImagenCiudad = false, ubicaciones = null } = {}) {
   const rifa = await leerRifa(rifaId);
   if (!rifa) throw new Error('Rifa no encontrada');
   if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
   const [bol, tasas] = await Promise.all([datosBoleteria(rifaId), tasasDelDia()]);
   const momento = momentoDe(rifa.fecha_sorteo, ahoraVE().fecha);
+  const filtro = Array.isArray(ubicaciones) && ubicaciones.length ? ubicaciones : null;
+  const incluir = (v) => !filtro || filtro.some((u) => (u === '' || u == null ? !v.ubicacion : mismaCiudad(u, v.ubicacion)));
   let enviados = 0, sinTelefono = 0;
   for (const v of bol?.vendedores || []) {
+    if (!incluir(v)) continue;
     if (!v.telefono) { sinTelefono += 1; continue; }
     try {
       const libres = numerosLibres(v, digitos(rifa)).length;

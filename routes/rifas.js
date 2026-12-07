@@ -794,9 +794,13 @@ router.post('/:id/vendedores-config/difundir', authMiddleware, soloDueno, async 
     const mensaje = String(req.body?.mensaje || '').trim();
     const imagen = req.body?.imagen || null;
     const conCiudad = !!req.body?.con_imagen_ciudad;
+    // Ciudades a las que mandar (vacío = todas). '' en la lista = los que no tienen ciudad.
+    const ubicaciones = Array.isArray(req.body?.ubicaciones)
+      ? req.body.ubicaciones.map((u) => String(u ?? '').trim()).filter((u, i, a) => a.indexOf(u) === i)
+      : null;
     if (!mensaje && !imagen && !conCiudad) return res.status(400).json({ error: 'Escribe un mensaje o pon una imagen.' });
     if (imagen && !/^https:\/\/res\.cloudinary\.com\//.test(String(imagen))) return res.status(400).json({ error: 'Imagen no válida' });
-    const r = await recVendedores.enviarATodos(req.params.id, { mensaje, imagenUrl: imagen, conImagenCiudad: conCiudad });
+    const r = await recVendedores.enviarATodos(req.params.id, { mensaje, imagenUrl: imagen, conImagenCiudad: conCiudad, ubicaciones });
     res.json(r);
   } catch (err) { res.status(400).json({ error: err.message }); }
 });

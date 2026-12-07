@@ -77,11 +77,13 @@ function numerosLibres(v, dig) {
 
 const digitos = (rifa) => ([2, 4].includes(Number(rifa.cifras)) ? Number(rifa.cifras) : 3);
 
-// Lo que dice el mensaje según la imagen que toca: "Hoy", "Mañana" o "El sábado"
+// Lo que dice el mensaje según la imagen que toca: "Hoy", "Mañana", "El 23 de enero" o "El sábado"
 function cuandoJuega(momento, fechaSorteo) {
   if (momento === 'hoy') return 'Hoy';
   if (momento === 'manana') return 'Mañana';
-  return `El ${new Date(`${String(fechaSorteo).slice(0, 10)}T12:00:00Z`).toLocaleDateString('es-VE', { weekday: 'long', timeZone: 'UTC' })}`;
+  const d = new Date(`${String(fechaSorteo).slice(0, 10)}T12:00:00Z`);
+  if (momento === 'fecha') return `El ${d.toLocaleDateString('es-VE', { day: 'numeric', month: 'long', timeZone: 'UTC' })}`;
+  return `El ${d.toLocaleDateString('es-VE', { weekday: 'long', timeZone: 'UTC' })}`;
 }
 
 // Todas las cuentas activas (también Nequi y Bancolombia en las rifas en dólares):
@@ -348,4 +350,28 @@ setInterval(() => {
   revisar().catch((e) => console.error('❌ [Vendedores]', e.message)).finally(() => { corriendo = false; });
 }, 60000).unref();
 
-module.exports = { MENSAJES_VIEJOS, ocupadas, revisar, panel, ejemplo, enviarPrueba, ultimaConfig, numerosLibres, cuandoJuega, armarTexto, ahoraVE, MENSAJE_DEFECTO };
+// ── Difundir ya un mensaje (y/o una imagen) a TODOS los vendedores de la rifa ──
+// imagenUrl: una imagen fija para todos (p. ej. el resultado); si no, y con conImagenCiudad,
+// la publicidad de su ciudad. mensaje: opcional, con las mismas variables del automático.
+async function enviarATodos(rifaId, { mensaje = '', imagenUrl = null, conImagenCiudad = false } = {}) {
+  const rifa = await leerRifa(rifaId);
+  if (!rifa) throw new Error('Rifa no encontrada');
+  if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
+  const [bol, tasas] = await Promise.all([datosBoleteria(rifaId), tasasDelDia()]);
+  const momento = momentoDe(rifa.fecha_sorteo, ahoraVE().fecha);
+  let enviados = 0, sinTelefono = 0;
+  for (const v of bol?.vendedores || []) {
+    if (!v.telefono) { sinTelefono += 1; continue; }
+    try {
+      const libres = numerosLibres(v, digitos(rifa)).length;
+      const nota = mensaje ? armarTexto({ config: { mensaje }, rifa, vendedor: v, momento, tasas, libres }) : null;
+      const img = imagenUrl || (conImagenCiudad ? imagenDe(rifa, v.ubicacion, momento) : null);
+      if (!img && !nota) continue;
+      await envios.encolarPublicidadVendedor({ rifaId: rifa.id, rifaNombre: rifa.nombre, nombre: v.vendedor_nombre, destino: v.telefono, imagenUrl: img, nota });
+      enviados += 1;
+    } catch (e) { console.error(`❌ [Difusión] ${v.vendedor_nombre}: ${e.message}`); }
+  }
+  return { enviados, sin_telefono: sinTelefono };
+}
+
+module.exports = { MENSAJES_VIEJOS, ocupadas, revisar, panel, ejemplo, enviarPrueba, enviarATodos, ultimaConfig, numerosLibres, cuandoJuega, armarTexto, ahoraVE, MENSAJE_DEFECTO };

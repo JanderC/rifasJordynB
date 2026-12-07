@@ -1,11 +1,14 @@
 // ============================================================
 //  vendedoresRifa.js — Publicidad por ciudad y mensaje a los vendedores
-//  Se guardan con la rifa (al crearla o editarla). Cada ciudad tiene tres
-//  imágenes: "juega el sábado", "juega mañana" y "juega hoy"; según el día
-//  se usa la que toca. Aquí solo se valida y se elige: lo usan rifaOpciones
+//  Se guardan con la rifa (al crearla o editarla). Cada ciudad tiene cuatro
+//  imágenes: "juega el 23 de enero" (una semana o más antes), "juega el sábado",
+//  "juega mañana" y "juega hoy"; según el día se usa la que toca. Aquí solo se
+//  valida y se elige: lo usan rifaOpciones
 //  (al guardar) y whatsapp/recordatoriosVendedores (al enviar).
 // ============================================================
-const MOMENTOS = ['dia', 'manana', 'hoy'];
+const MOMENTOS = ['fecha', 'dia', 'manana', 'hoy'];
+// Si falta la imagen del momento que toca, se usa la primera que haya en este orden
+const FALLBACK_IMG = ['dia', 'fecha', 'manana', 'hoy'];
 const DEMAS = '*';   // "todas las demás ciudades"
 
 const esPropia = (url) => {
@@ -57,17 +60,21 @@ function limpiarImagenes(lista) {
     });
 }
 
-// 'hoy', 'manana' o 'dia' según cuánto falta para el sorteo
+// 'fecha' (una semana o más: con la fecha exacta), 'dia' (el día de la semana,
+// hasta una semana antes), 'manana' (la víspera) u 'hoy' (el día del sorteo)
 function momentoDe(fechaSorteo, hoy) {
   const dias = Math.round((new Date(`${String(fechaSorteo).slice(0, 10)}T12:00:00Z`) - new Date(`${hoy}T12:00:00Z`)) / 86400000);
-  return dias <= 0 ? 'hoy' : dias === 1 ? 'manana' : 'dia';
+  if (dias <= 0) return 'hoy';
+  if (dias === 1) return 'manana';
+  if (dias >= 7) return 'fecha';
+  return 'dia';
 }
 
 // "SAN CRISTOBAL" y "San Cristóbal" son la misma ciudad
 const clave = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 const mismaCiudad = (a, b) => clave(a) === clave(b);
 const igual = mismaCiudad;
-const primera = (fila, momento) => fila && (fila[momento] || MOMENTOS.map((m) => fila[m]).find(Boolean));
+const primera = (fila, momento) => fila && (fila[momento] || FALLBACK_IMG.map((m) => fila[m]).find(Boolean));
 
 // La de su ciudad para ese día; si falta, otra de su misma ciudad (trae su precio y su
 // premio); luego la de "las demás" y por último la foto de la rifa.

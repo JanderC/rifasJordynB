@@ -13,6 +13,7 @@ const { authMiddleware, soloDueno } = require('../middleware/auth');
 const { cloudinary, eliminarImagen, extraerPublicId } = require('../config/cloudinary');
 const grupo = require('../whatsapp/grupo');
 const resultadosSvc = require('../services/resultados');
+const recVendedores = require('../whatsapp/recordatoriosVendedores');
 
 const tablaLista = (async () => {
   try {
@@ -211,6 +212,19 @@ router.post('/:id/enviar-grupo', authMiddleware, soloDueno, async (req, res) => 
     console.error('[Resultados] Error enviando al grupo:', err);
     res.status(500).json({ error: 'Error del servidor' });
   }
+});
+
+// Envía la imagen del resultado a TODOS los vendedores de la rifa
+router.post('/:id/enviar-vendedores', authMiddleware, soloDueno, async (req, res) => {
+  try {
+    await tablaLista;
+    const r = (await pool.query(`SELECT rifa_id, imagen_url, titulo FROM resultados_publicados WHERE id = $1`, [req.params.id])).rows[0];
+    if (!r) return res.status(404).json({ error: 'Resultado no encontrado' });
+    if (!r.rifa_id) return res.status(400).json({ error: 'Este resultado no está asociado a una rifa, no se puede enviar a sus vendedores.' });
+    const mensaje = String(req.body?.mensaje || '').trim();
+    const out = await recVendedores.enviarATodos(r.rifa_id, { mensaje, imagenUrl: r.imagen_url });
+    res.json(out);
+  } catch (err) { res.status(400).json({ error: err.message }); }
 });
 
 // ── PUT /api/resultados/:id ────────────────────────────────

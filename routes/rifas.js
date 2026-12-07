@@ -788,6 +788,19 @@ router.post('/:id/vendedores-config/prueba', authMiddleware, soloDueno, async (r
   } catch (err) { res.status(400).json({ error: err.message }); }
 });
 
+// Difundir YA un mensaje (y/o imagen) a todos los vendedores de la rifa
+router.post('/:id/vendedores-config/difundir', authMiddleware, soloDueno, async (req, res) => {
+  try {
+    const mensaje = String(req.body?.mensaje || '').trim();
+    const imagen = req.body?.imagen || null;
+    const conCiudad = !!req.body?.con_imagen_ciudad;
+    if (!mensaje && !imagen && !conCiudad) return res.status(400).json({ error: 'Escribe un mensaje o pon una imagen.' });
+    if (imagen && !/^https:\/\/res\.cloudinary\.com\//.test(String(imagen))) return res.status(400).json({ error: 'Imagen no válida' });
+    const r = await recVendedores.enviarATodos(req.params.id, { mensaje, imagenUrl: imagen, conImagenCiudad: conCiudad });
+    res.json(r);
+  } catch (err) { res.status(400).json({ error: err.message }); }
+});
+
 // ── GET /api/rifas/:id/envios-vendedores ───────────────────
 // Cómo va el envío por WhatsApp de la imagen a cada vendedor
 router.get('/:id/envios-vendedores', authMiddleware, soloDueno, async (req, res) => {

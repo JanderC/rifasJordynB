@@ -218,10 +218,11 @@ router.post('/:id/enviar-grupo', authMiddleware, soloDueno, async (req, res) => 
 router.post('/:id/enviar-vendedores', authMiddleware, soloDueno, async (req, res) => {
   try {
     await tablaLista;
-    const r = (await pool.query(`SELECT rifa_id, imagen_url, titulo FROM resultados_publicados WHERE id = $1`, [req.params.id])).rows[0];
+    const r = (await pool.query(`SELECT rifa_id, imagen_url, titulo, descripcion FROM resultados_publicados WHERE id = $1`, [req.params.id])).rows[0];
     if (!r) return res.status(404).json({ error: 'Resultado no encontrado' });
     if (!r.rifa_id) return res.status(400).json({ error: 'Este resultado no está asociado a una rifa, no se puede enviar a sus vendedores.' });
-    const mensaje = String(req.body?.mensaje || '').trim();
+    // El texto: el que mande el panel o, si no, la descripción que ya se escribió en el resultado
+    const mensaje = String(req.body?.mensaje || '').trim() || String(r.descripcion || '').trim();
     const out = await recVendedores.enviarATodos(r.rifa_id, { mensaje, imagenUrl: r.imagen_url });
     res.json(out);
   } catch (err) { res.status(400).json({ error: err.message }); }

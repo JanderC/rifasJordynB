@@ -363,12 +363,19 @@ setInterval(() => {
 // imagenUrl: una imagen fija para todos (p. ej. el resultado); si no, y con conImagenCiudad,
 // la publicidad de su ciudad. mensaje: opcional, con las mismas variables del automático.
 // ubicaciones: lista de ciudades a las que mandar (vacío/null = todas). '' en la lista = los sin ciudad.
-async function enviarATodos(rifaId, { mensaje = '', imagenUrl = null, conImagenCiudad = false, ubicaciones = null } = {}) {
+// momentosImagen: con conImagenCiudad, cuáles imágenes de la ciudad mandar (['fecha','dia','manana','hoy']).
+//   Vacío/null = la que toca por el día. Se puede elegir más de una (le llegan varias).
+const MOMENTOS_IMG = ['fecha', 'dia', 'manana', 'hoy'];
+async function enviarATodos(rifaId, { mensaje = '', imagenUrl = null, conImagenCiudad = false, ubicaciones = null, momentosImagen = null } = {}) {
   const rifa = await leerRifa(rifaId);
   if (!rifa) throw new Error('Rifa no encontrada');
   if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
   const [bol, tasas] = await Promise.all([datosBoleteria(rifaId), tasasDelDia()]);
   const momento = momentoDe(rifa.fecha_sorteo, ahoraVE().fecha);
+  // Los momentos de imagen a usar: los que eligió (en orden) o, si no eligió, el del día
+  const momentos = conImagenCiudad
+    ? (Array.isArray(momentosImagen) && momentosImagen.length ? MOMENTOS_IMG.filter((m) => momentosImagen.includes(m)) : [momento])
+    : [];
   const filtro = Array.isArray(ubicaciones) && ubicaciones.length ? ubicaciones : null;
   const incluir = (v) => !filtro || filtro.some((u) => (u === '' || u == null ? !v.ubicacion : mismaCiudad(u, v.ubicacion)));
   let enviados = 0, sinTelefono = 0;
@@ -378,9 +385,20 @@ async function enviarATodos(rifaId, { mensaje = '', imagenUrl = null, conImagenC
     try {
       const libres = numerosLibres(v, digitos(rifa)).length;
       const nota = mensaje ? armarTexto({ config: { mensaje }, rifa, vendedor: v, momento, tasas, libres }) : null;
-      const img = imagenUrl || (conImagenCiudad ? imagenDe(rifa, v.ubicacion, momento) : null);
-      if (!img && !nota) continue;
-      await envios.encolarPublicidadVendedor({ rifaId: rifa.id, rifaNombre: rifa.nombre, nombre: v.vendedor_nombre, destino: v.telefono, imagenUrl: img, nota });
+      // Las imágenes que le llegan: la fija (resultado) y/o las de su ciudad en los momentos elegidos
+      const imgs = [];
+      if (imagenUrl) imgs.push(imagenUrl);
+      for (const m of momentos) { const u = imagenDe(rifa, v.ubicacion, m); if (u) imgs.push(u); }
+      const unicas = [...new Set(imgs)];
+      if (!unicas.length && !nota) continue;
+      if (!unicas.length) {
+        await envios.encolarPublicidadVendedor({ rifaId: rifa.id, rifaNombre: rifa.nombre, nombre: v.vendedor_nombre, destino: v.telefono, imagenUrl: null, nota });
+      } else {
+        // El texto va solo con la primera imagen, para no repetirlo
+        for (let i = 0; i < unicas.length; i += 1) {
+          await envios.encolarPublicidadVendedor({ rifaId: rifa.id, rifaNombre: rifa.nombre, nombre: v.vendedor_nombre, destino: v.telefono, imagenUrl: unicas[i], nota: i === 0 ? nota : null });
+        }
+      }
       enviados += 1;
     } catch (e) { console.error(`❌ [Difusión] ${v.vendedor_nombre}: ${e.message}`); }
   }

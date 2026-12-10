@@ -29,6 +29,7 @@ const { cloudinary } = require('../config/cloudinary');
 const chats        = require('../services/waChats');
 const bot          = require('./bot');
 const envios       = require('./envios');
+const clientes     = require('../services/clientes');
 const grupo        = require('./grupo');
 const ia           = require('./ia');
 const sesionDB     = require('./sesionDB');
@@ -418,6 +419,8 @@ async function alRecibirMensaje(msg, tipoEvento) {
   if (guardado && !deMi && tipoEvento === 'notify') {
     // Si tenía tickets esperando (contacto frío), ahora que escribió salen ya
     envios.clienteEscribio(jid).catch(() => {});
+    // Si es un cliente de la cartera que pide la baja (NO/STOP), no se le escribe más
+    clientes.alResponder(jid, info.texto).catch(() => {});
     bot.alRecibir({ mensaje: guardado.mensaje, chat: guardado.chat }).catch((e) => console.error('❌ [Bot]', e.message));
     waEvents.emit('mensaje', guardado);
   }

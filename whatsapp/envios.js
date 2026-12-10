@@ -108,8 +108,9 @@ function plantilla(texto, envio) {
   return String(texto || '').replace(/\{(\w+)\}/g, (todo, k) => (k.toLowerCase() in v ? v[k.toLowerCase()] : todo)).trim();
 }
 function textoTicket(envio, i, total, textos = {}) {
-  if (envio.tipo === 'numeros_vendedor') {
+  if (envio.tipo === 'numeros_vendedor' || envio.tipo === 'cliente') {
     if (envio.nota && envio.nota.length <= CAPTION_MAX) return envio.nota;
+    if (envio.tipo === 'cliente') return i === 0 ? (envio.nota || '') : '';
     return plantilla(textos.numeros, envio);
   }
   if (i > 0) return '';
@@ -170,6 +171,21 @@ async function encolarPublicidadVendedor({ rifaId, rifaNombre, nombre, destino, 
     INSERT INTO wa_envios (tipo, rifa_id, jid, nombre, rifa, imagenes, frio, nota)
     VALUES ('numeros_vendedor', $1, $2, $3, $4, $5, $6, $7) RETURNING *`,
   [rifaId, jid, nombre, rifaNombre, imagenUrl ? [imagenUrl] : [], frio, nota]);
+  emitir(ins.rows[0]);
+  despertar();
+  return ins.rows[0];
+}
+
+// Difusión a un cliente de la cartera (imagen de la rifa + texto que invita a responder).
+// Pasa por la cola anti-bloqueo: como son contactos fríos, se espacian con el tope diario.
+async function encolarCliente({ nombre, destino, imagenUrl, nota = null }) {
+  await tablaLista;
+  const jid = t?.toJID ? t.toJID(destino) : destino;
+  const frio = !(await esTibio(jid));
+  const ins = await pool.query(`
+    INSERT INTO wa_envios (tipo, jid, nombre, imagenes, frio, nota)
+    VALUES ('cliente', $1, $2, $3, $4, $5) RETURNING *`,
+  [jid, nombre, imagenUrl ? [imagenUrl] : [], frio, nota]);
   emitir(ins.rows[0]);
   despertar();
   return ins.rows[0];
@@ -334,4 +350,4 @@ setInterval(() => ciclo(), 30 * 1000).unref();
 const conectado = () => !!t?.conectado() || personal.esPrincipal();
 const aJid = (telefono) => (t?.toJID ? t.toJID(telefono) : telefono);
 
-module.exports = { init, conectado, aJid, encolarTicket, encolarNumerosVendedor, encolarPublicidadVendedor, encolarPrueba, estadoNumerosVendedor, clienteEscribio, reintentar, porReservas, tablaLista };
+module.exports = { init, conectado, aJid, encolarTicket, encolarNumerosVendedor, encolarPublicidadVendedor, encolarCliente, encolarPrueba, estadoNumerosVendedor, clienteEscribio, reintentar, porReservas, tablaLista };

@@ -333,6 +333,32 @@ async function resumen(tamano = TAM_DEFECTO) {
   };
 }
 
+// {disponibles}: los números libres de la rifa, los mismos que ve el cliente en la
+// página. Se calcula JUSTO al salir cada mensaje (envios.js), no al encolar, porque
+// la tanda sale a goteo y los números cambian mientras tanto.
+// Rifas de 2-3 cifras: todos los libres. De 4 cifras: 20 al azar + cuántos quedan.
+async function textoDisponibles(rifaId) {
+  if (!rifaId) return '';
+  const reservas = require('./reservas');
+  const rifa = await reservas.infoRifa(pool, rifaId);
+  if (!rifa) return '';
+  const cifras = Number(rifa.cifras) || 3;
+  const agotado = '¡Ya no quedan números disponibles! 🙌';
+  if (cifras >= 4) {
+    const r = await reservas.numerosLibres(pool, rifa, { cantidad: 20 });
+    if (!r.libres.length) return agotado;
+    const resto = r.totalLibres - r.libres.length;
+    return r.libres.join(' · ') + (resto > 0 ? `\n_…y ${resto} más en la página_` : '');
+  }
+  const todos = Array.from({ length: 10 ** cifras }, (_, i) => String(i).padStart(cifras, '0'));
+  const occ = await reservas.ocupacionNumeros(pool, rifa, todos);
+  const libres = todos.filter((n) => occ[n].disponible);
+  if (!libres.length) return agotado;
+  const filas = [];
+  for (let i = 0; i < libres.length; i += 10) filas.push(libres.slice(i, i + 10).join('  '));
+  return filas.join('\n');
+}
+
 // El texto final para un cliente: variables reemplazadas + línea de baja
 function armarNota(texto, { nombre, rifaNombre, conBaja }) {
   const cuerpo = String(texto || '').replace(/\{(\w+)\}/g, (t, k) => {
@@ -343,16 +369,16 @@ function armarNota(texto, { nombre, rifaNombre, conBaja }) {
 }
 
 // Prueba: el mismo mensaje, pero solo al teléfono que diga el dueño (no toca la vuelta)
-async function enviarPrueba({ telefono, mensaje = '', imagenUrl = null, rifaNombre = '', conBaja = true } = {}) {
+async function enviarPrueba({ telefono, mensaje = '', imagenUrl = null, rifaId = null, rifaNombre = '', conBaja = true } = {}) {
   if (soloDigitos(telefono).length < 10) throw new Error('Escribe un teléfono válido');
   if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
   if (!String(mensaje || '').trim() && !imagenUrl) throw new Error('Escribe un mensaje o elige una rifa con imagen.');
   const nota = armarNota(mensaje, { nombre: 'Jordyn', rifaNombre, conBaja });
-  await envios.encolarPrueba({ destino: soloDigitos(telefono), imagenUrl, nota, rifaNombre });
+  await envios.encolarPrueba({ destino: soloDigitos(telefono), imagenUrl, nota, rifaId, rifaNombre });
 }
 
 // Envía la próxima tanda. imagenUrl y rifaNombre: la rifa elegida. mensaje: con {nombre} {rifa}.
-async function enviarTanda({ mensaje = '', imagenUrl = null, rifaNombre = '', tamano = TAM_DEFECTO, soloCompradores = false, conBaja = true } = {}) {
+async function enviarTanda({ mensaje = '', imagenUrl = null, rifaId = null, rifaNombre = '', tamano = TAM_DEFECTO, soloCompradores = false, conBaja = true } = {}) {
   await tablaLista;
   if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
   const texto = String(mensaje || '').trim();
@@ -377,7 +403,7 @@ async function enviarTanda({ mensaje = '', imagenUrl = null, rifaNombre = '', ta
   for (const c of sel.rows) {
     try {
       const nota = armarNota(texto, { nombre: c.nombre, rifaNombre, conBaja });
-      await envios.encolarCliente({ nombre: c.nombre, destino: c.telefono, imagenUrl, nota });
+      await envios.encolarCliente({ nombre: c.nombre, destino: c.telefono, imagenUrl, nota, rifaId, rifaNombre });
       enviados += 1;
     } catch (e) { console.error(`❌ [Cartera] ${c.nombre || c.telefono}: ${e.message}`); }
   }
@@ -393,5 +419,5 @@ module.exports = {
   MENSAJE_DEFECTO, LINEA_BAJA, TAM_DEFECTO,
   listar, crear, crearMuchos, actualizar, eliminar, bajaPorTelefono, alResponder,
   resumen, enviarTanda, enviarPrueba,
-  registrarDesdeCompra, registrarEnSegundoPlano, traerHistorico,
+  registrarDesdeCompra, registrarEnSegundoPlano, traerHistorico, textoDisponibles,
 };

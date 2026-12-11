@@ -69,9 +69,10 @@ router.post('/traer-historico', async (req, res) => {
 // Prueba: el mensaje solo al teléfono indicado (no toca la vuelta)
 router.post('/prueba', async (req, res) => {
   try {
-    const { telefono, mensaje, imagen_url, rifa_nombre, con_baja } = req.body || {};
+    const { telefono, mensaje, imagen_url, rifa_id, rifa_nombre, con_baja } = req.body || {};
     await clientes.enviarPrueba({
-      telefono, mensaje, imagenUrl: imagen_url || null, rifaNombre: rifa_nombre || '', conBaja: con_baja !== false,
+      telefono, mensaje, imagenUrl: imagen_url || null, rifaId: rifa_id || null,
+      rifaNombre: rifa_nombre || '', conBaja: con_baja !== false,
     });
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
@@ -80,10 +81,11 @@ router.post('/prueba', async (req, res) => {
 // Enviar la próxima tanda
 router.post('/enviar-tanda', async (req, res) => {
   try {
-    const { mensaje, imagen_url, rifa_nombre, tamano, solo_compradores, con_baja } = req.body || {};
+    const { mensaje, imagen_url, rifa_id, rifa_nombre, tamano, solo_compradores, con_baja } = req.body || {};
     const r = await clientes.enviarTanda({
       mensaje,
       imagenUrl: imagen_url || null,
+      rifaId: rifa_id || null,
       rifaNombre: rifa_nombre || '',
       tamano,
       soloCompradores: !!solo_compradores,

@@ -110,7 +110,8 @@ function plantilla(texto, envio) {
 function textoTicket(envio, i, total, textos = {}) {
   if (envio.tipo === 'numeros_vendedor' || envio.tipo === 'cliente') {
     if (envio.nota && envio.nota.length <= CAPTION_MAX) return envio.nota;
-    if (envio.tipo === 'cliente') return i === 0 ? (envio.nota || '') : '';
+    // Texto largo (p. ej. con la lista de disponibles): la foto sola y el texto aparte
+    if (envio.tipo === 'cliente') return '';
     return plantilla(textos.numeros, envio);
   }
   if (i > 0) return '';
@@ -178,27 +179,28 @@ async function encolarPublicidadVendedor({ rifaId, rifaNombre, nombre, destino, 
 
 // Difusión a un cliente de la cartera (imagen de la rifa + texto que invita a responder).
 // Pasa por la cola anti-bloqueo: como son contactos fríos, se espacian con el tope diario.
-async function encolarCliente({ nombre, destino, imagenUrl, nota = null }) {
+async function encolarCliente({ nombre, destino, imagenUrl, nota = null, rifaId = null, rifaNombre = null }) {
   await tablaLista;
   const jid = t?.toJID ? t.toJID(destino) : destino;
   const frio = !(await esTibio(jid));
   const ins = await pool.query(`
-    INSERT INTO wa_envios (tipo, jid, nombre, imagenes, frio, nota)
-    VALUES ('cliente', $1, $2, $3, $4, $5) RETURNING *`,
-  [jid, nombre, imagenUrl ? [imagenUrl] : [], frio, nota]);
+    INSERT INTO wa_envios (tipo, jid, nombre, imagenes, frio, nota, rifa_id, rifa)
+    VALUES ('cliente', $1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+  [jid, nombre, imagenUrl ? [imagenUrl] : [], frio, nota, rifaId, rifaNombre]);
   emitir(ins.rows[0]);
   despertar();
   return ins.rows[0];
 }
 
 // Prueba del dueño: mismo envío, sin rifa ni vendedor para no mezclarse con sus estados
-async function encolarPrueba({ destino, imagenUrl, nota, rifaNombre }) {
+async function encolarPrueba({ destino, imagenUrl, nota, rifaNombre, rifaId = null }) {
   await tablaLista;
   const jid = t?.toJID ? t.toJID(destino) : destino;
   const frio = !(await esTibio(jid));
+  // rifa_id solo para {disponibles}; sin vendedor_id no se mezcla con los envíos a vendedores
   const ins = await pool.query(`
-    INSERT INTO wa_envios (tipo, jid, rifa, imagenes, frio, nota) VALUES ('numeros_vendedor', $1, $2, $3, $4, $5) RETURNING *`,
-  [jid, rifaNombre, imagenUrl ? [imagenUrl] : [], frio, nota]);
+    INSERT INTO wa_envios (tipo, jid, rifa, imagenes, frio, nota, rifa_id) VALUES ('numeros_vendedor', $1, $2, $3, $4, $5, $6) RETURNING *`,
+  [jid, rifaNombre, imagenUrl ? [imagenUrl] : [], frio, nota, rifaId]);
   emitir(ins.rows[0]);
   despertar();
 }
@@ -299,8 +301,18 @@ async function ciclo() {
   }
 }
 
+// {disponibles} se llena al salir (la tanda va a goteo y los números cambian)
+async function conDisponibles(envio) {
+  if (!envio.nota || !/\{disponibles\}/i.test(envio.nota)) return envio;
+  let lista = '';
+  try { lista = await require('../services/clientes').textoDisponibles(envio.rifa_id); }
+  catch (e) { console.error('[envios] disponibles:', e.message); }
+  return { ...envio, nota: envio.nota.replace(/\{disponibles\}/gi, lista).replace(/\n{3,}/g, '\n\n').trim() };
+}
+
 async function enviar(envio, ab) {
   await actualizar(envio.id, { estado: 'enviando', intentos: envio.intentos + 1 });
+  envio = await conDisponibles(envio);
   const textos = (await obtenerConfig()).textos_envio || {};
   const t = salida(envio);
   try {
@@ -321,11 +333,14 @@ async function enviar(envio, ab) {
         await t.enviarTexto(envio.jid, envio.nota, { autor: 'sistema' });
         notaEnviada = true;
       }
+    } else if (envio.tipo === 'cliente') {
+      await t.enviarTexto(envio.jid, envio.nota || '', { autor: 'sistema' });
+      notaEnviada = true;
     } else {
       // Sin foto: el texto del dueño o, si no hay, solo lo indispensable (la rifa y los números)
       await t.enviarTexto(envio.jid, textoTicket(envio, 0, 1, textos) || `🎟️ *${envio.rifa}* · ${(envio.numeros || []).join(', ')}`, { autor: 'sistema' });
     }
-    if (envio.tipo === 'numeros_vendedor' && envio.nota?.length > CAPTION_MAX && !notaEnviada) {
+    if ((envio.tipo === 'numeros_vendedor' || envio.tipo === 'cliente') && envio.nota?.length > CAPTION_MAX && !notaEnviada) {
       await sleep(azar(1200, 2800));
       await t.enviarTexto(envio.jid, envio.nota, { autor: 'sistema' });
     }

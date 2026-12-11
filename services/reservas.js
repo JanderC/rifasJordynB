@@ -215,6 +215,9 @@ async function numerosParecidos(db, rifa, numero, cantidad = 8) {
   return [...cerca, ...mismaTerminacion, ...libres.filter((x) => vecinos.includes(x)).slice(cerca.length)].slice(0, tope);
 }
 
+// Teléfono desde el JID de WhatsApp (solo los @s.whatsapp.net llevan el número)
+const telDeJid = (jid) => (/@s\.whatsapp\.net$/.test(String(jid || '')) ? String(jid).split('@')[0].split(':')[0] : null);
+
 // ── Crear reservas (pendientes de aprobación) dentro de una transacción ──
 // Devuelve { ok, status?, error?, reservas, conflictos }
 async function crearReservasTx(client, datos) {
@@ -278,6 +281,11 @@ async function crearReservasTx(client, datos) {
   }
 
   if (reservas.length === 0) return { ok: false, status: 409, error: 'Ningún número pudo reservarse', reservas, conflictos };
+  // Cliente de Jordyn: queda (o se actualiza) solo en la cartera. 'pendiente' = ya mandó el pago.
+  require('./clientes').registrarEnSegundoPlano({
+    nombre: nombre_cliente, cedula, telefono: telefono || telDeJid(wa_jid),
+    rifaId: rifa_id, pagado: estado === 'pendiente',
+  });
   return { ok: true, reservas, conflictos, rifa };
 }
 
@@ -352,6 +360,10 @@ async function aprobarReservasTx(client, ids, nota) {
       if (!ya.rows.length) throw new Error(`No se pudo registrar la venta del número ${String(reserva.numero).trim()}. Intenta de nuevo.`);
     }
     aprobadas.push(reserva);
+    require('./clientes').registrarEnSegundoPlano({
+      nombre: reserva.nombre_cliente, cedula: reserva.cedula,
+      telefono: reserva.telefono || telDeJid(reserva.wa_jid), rifaId: reserva.rifa_id, pagado: true,
+    });
   }
   return { aprobadas, autoRechazadas };
 }

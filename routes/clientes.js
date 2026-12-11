@@ -59,6 +59,24 @@ router.delete('/:id', async (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
+// Traer de una vez a todos los que ya compraron/apartaron con Jordyn
+router.post('/traer-historico', async (req, res) => {
+  try {
+    res.json(await clientes.traerHistorico());
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Prueba: el mensaje solo al teléfono indicado (no toca la vuelta)
+router.post('/prueba', async (req, res) => {
+  try {
+    const { telefono, mensaje, imagen_url, rifa_nombre, con_baja } = req.body || {};
+    await clientes.enviarPrueba({
+      telefono, mensaje, imagenUrl: imagen_url || null, rifaNombre: rifa_nombre || '', conBaja: con_baja !== false,
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
 // Enviar la próxima tanda
 router.post('/enviar-tanda', async (req, res) => {
   try {

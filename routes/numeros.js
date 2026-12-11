@@ -11,6 +11,7 @@ const express = require('express');
 const router  = express.Router();
 const pool    = require('../config/db');
 const { authMiddleware, soloDueno } = require('../middleware/auth');
+const clientes = require('../services/clientes');
 
 const validarNumero = (num) => /^[0-9]{3}$/.test(num);
 
@@ -262,6 +263,10 @@ router.post('/vender', authMiddleware, async (req, res) => {
     const estado      = nuevasVeces >= 2 ? 'agotado' : 'vendido_1';
 
     await client.query('COMMIT');
+    // Venta del dueño = cliente de Jordyn → a la cartera (los de vendedores no)
+    if (req.user.rol === 'dueno') {
+      clientes.registrarEnSegundoPlano({ nombre: nombre_comprador, cedula, telefono, rifaId: rifa_id, pagado: true });
+    }
 
     res.status(201).json({
       message:       `✅ Número ${numero} vendido exitosamente`,
@@ -376,6 +381,9 @@ router.post('/vender-bulk', authMiddleware, async (req, res) => {
     }
 
     await client.query('COMMIT');
+    if (req.user.rol === 'dueno') {
+      clientes.registrarEnSegundoPlano({ nombre: nombre_comprador, cedula, telefono, rifaId: rifa_id, pagado: true });
+    }
     res.status(201).json({
       message:       `✅ ${vendidos.length} número(s) vendidos exitosamente`,
       vendidos,

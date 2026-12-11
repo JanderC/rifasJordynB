@@ -12,6 +12,10 @@
 //   - El mensaje invita a responder (para que WhatsApp le vuelva a mostrar el
 //     estado a ese cliente) y lleva una línea para darse de baja.
 //   - Si el cliente responde "NO/STOP/baja", queda inactivo y no se le escribe más.
+//   - Los clientes de Jordyn se registran SOLOS: cada reserva (apartado o pago,
+//     por la página o el bot) y cada venta que registra el dueño en el panel los
+//     agrega o actualiza, sin repetir (se reconocen por cédula o teléfono). Los
+//     clientes de los vendedores NO entran.
 // ============================================================
 const pool = require('../config/db');
 const envios = require('../whatsapp/envios');
@@ -46,6 +50,12 @@ const tablaLista = (async () => {
        CHECK (id = 1)
      )`,
     `INSERT INTO clientes_cartera_estado (id, ciclo) VALUES (1, 1) ON CONFLICT DO NOTHING`,
+    // Registro automático desde las compras
+    `ALTER TABLE clientes_cartera ADD COLUMN IF NOT EXISTS cedula TEXT`,
+    `ALTER TABLE clientes_cartera ADD COLUMN IF NOT EXISTS origen TEXT NOT NULL DEFAULT 'manual'`,
+    `ALTER TABLE clientes_cartera ADD COLUMN IF NOT EXISTS ultima_compra_at TIMESTAMPTZ`,
+    `ALTER TABLE clientes_cartera ADD COLUMN IF NOT EXISTS ultima_rifa_id UUID`,
+    `CREATE INDEX IF NOT EXISTS idx_clientes_cartera_cedula ON clientes_cartera (cedula)`,
   ];
   for (const sql of sqls) {
     try { await pool.query(sql); } catch (e) { console.error('[clientes] esquema:', e.message); }
@@ -53,14 +63,33 @@ const tablaLista = (async () => {
 })();
 
 // ── CRUD ─────────────────────────────────────────────────────
+// Lo que cuenta como compra de Jordyn: reservas aprobadas (página/bot) y ventas
+// que el dueño registró en el panel. Se cruza con la cartera por los últimos 10 dígitos.
+const SQL_COMPRAS_DUENO = `
+  SELECT RIGHT(regexp_replace(telefono, '\\D', '', 'g'), 10) AS t10, rifa_id
+    FROM reservas_cliente WHERE estado = 'aprobado' AND telefono IS NOT NULL
+  UNION ALL
+  SELECT RIGHT(regexp_replace(telefono, '\\D', '', 'g'), 10), rifa_id
+    FROM ventas
+   WHERE reserva_id IS NULL AND telefono IS NOT NULL
+     AND vendedor_id = (SELECT id FROM users WHERE rol = 'dueno' LIMIT 1)`;
+
 async function listar({ q = '' } = {}) {
   await tablaLista;
   const busca = `%${String(q || '').trim()}%`;
   const r = await pool.query(`
-    SELECT id, nombre, telefono, activo, comprador, ultimo_envio_at, baja_at, created_at
-      FROM clientes_cartera
-     WHERE ($1 = '%%' OR nombre ILIKE $1 OR telefono ILIKE $1)
-     ORDER BY nombre ASC, id`, [busca]);
+    WITH est AS (
+      SELECT t10, COUNT(DISTINCT rifa_id)::int AS rifas, COUNT(*)::int AS numeros
+        FROM (${SQL_COMPRAS_DUENO}) x GROUP BY t10
+    )
+    SELECT c.id, c.nombre, c.telefono, c.cedula, c.activo, c.comprador, c.origen,
+           c.ultimo_envio_at, c.baja_at, c.created_at, c.ultima_compra_at,
+           r.nombre AS ultima_rifa, COALESCE(e.rifas, 0) AS rifas, COALESCE(e.numeros, 0) AS numeros
+      FROM clientes_cartera c
+      LEFT JOIN est e ON e.t10 = RIGHT(c.telefono, 10)
+      LEFT JOIN rifas r ON r.id = c.ultima_rifa_id
+     WHERE ($1 = '%%' OR c.nombre ILIKE $1 OR c.telefono ILIKE $1 OR c.cedula ILIKE $1)
+     ORDER BY c.nombre ASC, c.id`, [busca]);
   return r.rows;
 }
 
@@ -68,6 +97,14 @@ async function crear({ nombre, telefono, comprador = false }) {
   await tablaLista;
   const tel = soloDigitos(telefono);
   if (tel.length < 10) throw new Error('Teléfono no válido (mínimo 10 dígitos)');
+  // Mismo número con otro formato (0412… / 58412…): es el mismo cliente
+  const ya = (await pool.query(`SELECT id FROM clientes_cartera WHERE RIGHT(telefono, 10) = RIGHT($1, 10) LIMIT 1`, [tel])).rows[0];
+  if (ya) {
+    const u = await pool.query(`
+      UPDATE clientes_cartera SET nombre = COALESCE(NULLIF($2, ''), nombre), comprador = comprador OR $3
+       WHERE id = $1 RETURNING *`, [ya.id, String(nombre || '').trim(), !!comprador]);
+    return u.rows[0];
+  }
   const r = await pool.query(`
     INSERT INTO clientes_cartera (nombre, telefono, comprador)
     VALUES ($1, $2, $3)
@@ -95,6 +132,8 @@ async function crearMuchos(texto) {
     }
     if (tel.length < 10) { invalidos += 1; continue; }
     try {
+      const dup = await pool.query(`SELECT 1 FROM clientes_cartera WHERE RIGHT(telefono, 10) = RIGHT($1, 10) LIMIT 1`, [tel]);
+      if (dup.rows.length) { repetidos += 1; continue; }
       const r = await pool.query(`
         INSERT INTO clientes_cartera (nombre, telefono) VALUES ($1, $2)
         ON CONFLICT (telefono) DO NOTHING RETURNING id`, [nombre, tel]);
@@ -102,6 +141,105 @@ async function crearMuchos(texto) {
     } catch { invalidos += 1; }
   }
   return { agregados, repetidos, invalidos };
+}
+
+// ── Registro automático desde las compras ────────────────────
+// Busca al cliente por teléfono (últimos 10 dígitos) o por cédula; si existe, lo
+// actualiza, si no, lo crea. No toca "activo": quien pidió la baja sigue de baja.
+// pagado = ya mandó el pago (no solo apartó). Devuelve 'nuevo' | 'actualizado' | null.
+async function registrarDesdeCompra({ nombre, cedula, telefono, rifaId = null, pagado = false, fecha = null }) {
+  await tablaLista;
+  const tel = soloDigitos(telefono);
+  if (tel.length < 10) return null;
+  const ced = soloDigitos(cedula);
+  const cedOk = ced.length >= 5 ? ced : '';
+  const cuando = fecha ? new Date(fecha) : new Date();
+  const nom = String(nombre || '').trim().replace(/\s+/g, ' ');
+
+  const ya = (await pool.query(`
+    SELECT id, telefono, ultima_compra_at FROM clientes_cartera
+     WHERE RIGHT(telefono, 10) = RIGHT($1, 10)
+        OR ($2 <> '' AND regexp_replace(COALESCE(cedula, ''), '\\D', '', 'g') = $2)
+     ORDER BY (RIGHT(telefono, 10) = RIGHT($1, 10)) DESC, created_at ASC
+     LIMIT 1`, [tel, cedOk])).rows[0];
+
+  if (!ya) {
+    const ins = await pool.query(`
+      INSERT INTO clientes_cartera (nombre, telefono, cedula, comprador, origen, ultima_compra_at, ultima_rifa_id)
+      VALUES ($1, $2, $3, $4, 'compra', $5, $6)
+      ON CONFLICT (telefono) DO NOTHING RETURNING id`,
+    [nom, tel, cedOk || null, !!pagado, cuando, rifaId]);
+    return ins.rows[0] ? 'nuevo' : null;
+  }
+
+  const masReciente = !ya.ultima_compra_at || cuando >= new Date(ya.ultima_compra_at);
+  await pool.query(`
+    UPDATE clientes_cartera SET
+      nombre           = CASE WHEN nombre = '' THEN $2 ELSE nombre END,
+      cedula           = COALESCE(NULLIF($3, ''), cedula),
+      comprador        = comprador OR $4,
+      ultima_compra_at = CASE WHEN $6 THEN $5 ELSE ultima_compra_at END,
+      ultima_rifa_id   = CASE WHEN $6 AND $7::uuid IS NOT NULL THEN $7::uuid ELSE ultima_rifa_id END
+     WHERE id = $1`,
+  [ya.id, nom, cedOk, !!pagado, cuando, masReciente, rifaId]);
+
+  // Misma cédula con otro teléfono: se queda con el de la compra más reciente
+  if (masReciente && ult10(ya.telefono) !== ult10(tel)) {
+    try { await pool.query(`UPDATE clientes_cartera SET telefono = $2 WHERE id = $1`, [ya.id, tel]); }
+    catch { /* ese teléfono ya es de otro cliente de la cartera: se deja como está */ }
+  }
+  return 'actualizado';
+}
+const ult10 = (t) => soloDigitos(t).slice(-10);
+
+// Para los ganchos de reservas/ventas: nunca frena ni rompe la compra.
+function registrarEnSegundoPlano(datos) {
+  setImmediate(() => {
+    registrarDesdeCompra(datos).catch((e) => console.error('[clientes] registro automático:', e.message));
+  });
+}
+
+// Trae de una vez a todos los que ya compraron o apartaron con Jordyn
+// (reservas de la página/bot y ventas del dueño en el panel). Sin repetidos.
+async function traerHistorico() {
+  await tablaLista;
+  const r = await pool.query(`
+    SELECT nombre, cedula, telefono, rifa_id, pagado, fecha FROM (
+      SELECT nombre_cliente AS nombre, cedula, telefono, rifa_id,
+             estado IN ('pendiente', 'aprobado') AS pagado, created_at AS fecha
+        FROM reservas_cliente WHERE telefono IS NOT NULL
+      UNION ALL
+      SELECT nombre_comprador, cedula, telefono, rifa_id, TRUE, created_at
+        FROM ventas
+       WHERE reserva_id IS NULL AND telefono IS NOT NULL
+         AND vendedor_id = (SELECT id FROM users WHERE rol = 'dueno' LIMIT 1)
+    ) x ORDER BY fecha ASC`);
+
+  // Una persona por teléfono, con lo último que se sabe de ella
+  const personas = new Map();
+  for (const f of r.rows) {
+    const t10 = ult10(f.telefono);
+    if (t10.length < 10) continue;
+    const p = personas.get(t10) || { pagado: false };
+    personas.set(t10, {
+      nombre: String(f.nombre || '').trim() || p.nombre,
+      cedula: soloDigitos(f.cedula).length >= 5 ? f.cedula : p.cedula,
+      telefono: f.telefono,
+      rifaId: f.rifa_id,
+      pagado: p.pagado || f.pagado,
+      fecha: f.fecha,
+    });
+  }
+
+  let nuevos = 0, actualizados = 0;
+  const lista = [...personas.values()].sort((a, b) => new Date(a.fecha) - new Date(b.fecha));
+  for (const p of lista) {
+    try {
+      const res = await registrarDesdeCompra(p);
+      if (res === 'nuevo') nuevos += 1; else if (res === 'actualizado') actualizados += 1;
+    } catch (e) { console.error('[clientes] histórico:', e.message); }
+  }
+  return { nuevos, actualizados, revisados: lista.length };
 }
 
 async function actualizar(id, cambios = {}) {
@@ -195,6 +333,24 @@ async function resumen(tamano = TAM_DEFECTO) {
   };
 }
 
+// El texto final para un cliente: variables reemplazadas + línea de baja
+function armarNota(texto, { nombre, rifaNombre, conBaja }) {
+  const cuerpo = String(texto || '').replace(/\{(\w+)\}/g, (t, k) => {
+    const v = { nombre: primerNombre(nombre), rifa: rifaNombre };
+    return k.toLowerCase() in v ? v[k.toLowerCase()] : t;
+  }).trim();
+  return [cuerpo, conBaja ? LINEA_BAJA : ''].filter(Boolean).join('\n\n');
+}
+
+// Prueba: el mismo mensaje, pero solo al teléfono que diga el dueño (no toca la vuelta)
+async function enviarPrueba({ telefono, mensaje = '', imagenUrl = null, rifaNombre = '', conBaja = true } = {}) {
+  if (soloDigitos(telefono).length < 10) throw new Error('Escribe un teléfono válido');
+  if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
+  if (!String(mensaje || '').trim() && !imagenUrl) throw new Error('Escribe un mensaje o elige una rifa con imagen.');
+  const nota = armarNota(mensaje, { nombre: 'Jordyn', rifaNombre, conBaja });
+  await envios.encolarPrueba({ destino: soloDigitos(telefono), imagenUrl, nota, rifaNombre });
+}
+
 // Envía la próxima tanda. imagenUrl y rifaNombre: la rifa elegida. mensaje: con {nombre} {rifa}.
 async function enviarTanda({ mensaje = '', imagenUrl = null, rifaNombre = '', tamano = TAM_DEFECTO, soloCompradores = false, conBaja = true } = {}) {
   await tablaLista;
@@ -220,11 +376,7 @@ async function enviarTanda({ mensaje = '', imagenUrl = null, rifaNombre = '', ta
   let enviados = 0;
   for (const c of sel.rows) {
     try {
-      const cuerpo = texto.replace(/\{(\w+)\}/g, (t, k) => {
-        const v = { nombre: primerNombre(c.nombre), rifa: rifaNombre };
-        return k.toLowerCase() in v ? v[k.toLowerCase()] : t;
-      }).trim();
-      const nota = [cuerpo, conBaja ? LINEA_BAJA : ''].filter(Boolean).join('\n\n');
+      const nota = armarNota(texto, { nombre: c.nombre, rifaNombre, conBaja });
       await envios.encolarCliente({ nombre: c.nombre, destino: c.telefono, imagenUrl, nota });
       enviados += 1;
     } catch (e) { console.error(`❌ [Cartera] ${c.nombre || c.telefono}: ${e.message}`); }
@@ -240,5 +392,6 @@ async function enviarTanda({ mensaje = '', imagenUrl = null, rifaNombre = '', ta
 module.exports = {
   MENSAJE_DEFECTO, LINEA_BAJA, TAM_DEFECTO,
   listar, crear, crearMuchos, actualizar, eliminar, bajaPorTelefono, alResponder,
-  resumen, enviarTanda,
+  resumen, enviarTanda, enviarPrueba,
+  registrarDesdeCompra, registrarEnSegundoPlano, traerHistorico,
 };

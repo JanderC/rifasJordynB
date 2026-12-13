@@ -2,7 +2,7 @@
 //   RIFAS JORDYN — Rutas Públicas (sin autenticación)
 //   ✅ ACTUALIZADO: campo `ofertas` expuesto, precio real en aprobación
 //   ✅ FIX PUNTO 1: fecha_sorteo devuelta como ISO 8601 con to_char()
-//   ✅ NUEVO: cedula (obligatoria) y correo (opcional) en reservas y ventas
+//   cedula y correo: opcionales (la página ya no los pide; el bot según su config)
 //   ✅ NUEVO: fecha_desactivacion_compra y fecha_eliminacion_pantalla
 //   ✅ NUEVO: campo compra_activa y porcentaje_comprado en listado de rifas
 // ============================================================
@@ -469,17 +469,17 @@ async function apartarSinPago(req, res, numeros) {
   } finally { client.release(); }
 }
 
-/* ── GET /api/publico/apartados?telefono=&cedula= ──────────
-   Números que una persona tiene apartados sin pagar. Pide teléfono
-   Y cédula (los dos con los que apartó) para que nadie consulte
-   los apartados de otro.
+/* ── GET /api/publico/apartados?telefono=[&cedula=] ────────
+   Números que una persona tiene apartados sin pagar, por el WhatsApp
+   con el que apartó. La página ya no pide cédula; si alguien la manda
+   (versión vieja de la página), se sigue respetando.
 ────────────────────────────────────────────────────────── */
-const mismaCedula = (a, b) => digitos(a) !== '' && digitos(a) === digitos(b);
+const mismaCedula = (a, b) => digitos(b).length < 5 || !digitos(a) || digitos(a) === digitos(b);
 
 router.get('/apartados', async (req, res) => {
   const { telefono, cedula } = req.query;
-  if (digitos(telefono).length < 10 || digitos(cedula).length < 5)
-    return res.status(400).json({ error: 'Escribe el WhatsApp y la cédula con los que apartaste' });
+  if (digitos(telefono).length < 10)
+    return res.status(400).json({ error: 'Escribe el WhatsApp con el que apartaste' });
   try {
     const grupos = (await reservasSvc.apartadosDe({ telefono })).filter((g) => mismaCedula(g.cedula, cedula));
     res.json(grupos.map((g) => ({
@@ -501,7 +501,7 @@ router.get('/apartados', async (req, res) => {
 ────────────────────────────────────────────────────────── */
 router.post('/apartados/pagar', async (req, res) => {
   const { rifa_id, telefono, cedula, metodo_pago, comprobante_base64 } = req.body;
-  if (!rifa_id || digitos(telefono).length < 10 || digitos(cedula).length < 5)
+  if (!rifa_id || digitos(telefono).length < 10)
     return res.status(400).json({ error: 'Faltan datos para identificar tus números apartados' });
   const montoPedido = req.body.monto === undefined || req.body.monto === null || req.body.monto === '' ? null : Math.round(Number(req.body.monto));
   if (montoPedido !== null && !(montoPedido > 0)) return res.status(400).json({ error: 'Escribe cuánto vas a abonar' });
@@ -568,8 +568,7 @@ router.post('/apartados/pagar', async (req, res) => {
    Body:
      {
        rifa_id, nombre_cliente,
-       cedula,            ← obligatorio
-       correo,            ← opcional
+       cedula, correo,    ← opcionales (la página ya no los pide)
        telefono, metodo_pago,
        comprobante_base64, comprobante_nombre,
        numeros: ['001','045']
@@ -591,9 +590,6 @@ router.post('/reservar', async (req, res) => {
   // ── Validaciones ─────────────────────────────────────
   if (!rifa_id || !nombre_cliente)
     return res.status(400).json({ error: 'rifa_id y nombre_cliente son requeridos' });
-
-  if (!cedula || !cedula.trim())
-    return res.status(400).json({ error: 'La cédula es obligatoria' });
 
   if (!numeros || !Array.isArray(numeros) || numeros.length === 0)
     return res.status(400).json({ error: 'Debes seleccionar al menos un número' });

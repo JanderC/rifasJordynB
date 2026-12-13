@@ -24,7 +24,22 @@ const TAM_DEFECTO = 25;
 const TAM_MAX = 50;
 
 // Mensaje por defecto: invita a responder (no es publicidad pura) y trae baja.
-const MENSAJE_DEFECTO = '¡Hola {nombre}! 👋 Soy de *Resuelve tu Semana* 🍀 Esta semana tenemos *{rifa}*. ¿Te aparto números? Respóndeme por aquí 👇';
+const MENSAJE_DEFECTO = [
+  '¡Hola {nombre}! 👋 Soy de *Resuelve tu Semana* 🍀',
+  '',
+  '🎟️ *{rifa}*',
+  '🏆 Premio: {premio}',
+  '📅 Sorteo: {fecha} {hora}',
+  '💎 Precio del ticket: {precio}',
+  '',
+  '¿Te aparto números? Respóndeme por aquí 👇',
+].join('\n');
+
+// Variables que se llenan solas (las mismas del mensaje a vendedores + las del cliente)
+const VARIABLES = [
+  'nombre', 'rifa', 'premio', 'fecha', 'hora', 'cuando', 'precio', 'precio_bs',
+  'tasa', 'tasa_pesos', 'tasa_efectivo', 'tasa_bcv', 'cuentas', 'cantidad', 'disponibles',
+];
 const LINEA_BAJA = '_Responde NO si no quieres recibir más información._';
 
 const soloDigitos = (t) => String(t || '').replace(/\D/g, '');
@@ -337,35 +352,71 @@ async function resumen(tamano = TAM_DEFECTO) {
 // página. Se calcula JUSTO al salir cada mensaje (envios.js), no al encolar, porque
 // la tanda sale a goteo y los números cambian mientras tanto.
 // Rifas de 2-3 cifras: todos los libres. De 4 cifras: 20 al azar + cuántos quedan.
-async function textoDisponibles(rifaId) {
-  if (!rifaId) return '';
+async function disponiblesDe(rifaId) {
+  if (!rifaId) return { texto: '', total: 0 };
   const reservas = require('./reservas');
   const rifa = await reservas.infoRifa(pool, rifaId);
-  if (!rifa) return '';
+  if (!rifa) return { texto: '', total: 0 };
   const cifras = Number(rifa.cifras) || 3;
   const agotado = '¡Ya no quedan números disponibles! 🙌';
   if (cifras >= 4) {
     const r = await reservas.numerosLibres(pool, rifa, { cantidad: 20 });
-    if (!r.libres.length) return agotado;
+    if (!r.libres.length) return { texto: agotado, total: 0 };
     const resto = r.totalLibres - r.libres.length;
-    return r.libres.join(' · ') + (resto > 0 ? `\n_…y ${resto} más en la página_` : '');
+    return { texto: r.libres.join(' · ') + (resto > 0 ? `\n_…y ${resto} más en la página_` : ''), total: r.totalLibres };
   }
   const todos = Array.from({ length: 10 ** cifras }, (_, i) => String(i).padStart(cifras, '0'));
   const occ = await reservas.ocupacionNumeros(pool, rifa, todos);
   const libres = todos.filter((n) => occ[n].disponible);
-  if (!libres.length) return agotado;
+  if (!libres.length) return { texto: agotado, total: 0 };
   const filas = [];
   for (let i = 0; i < libres.length; i += 10) filas.push(libres.slice(i, i + 10).join('  '));
-  return filas.join('\n');
+  return { texto: filas.join('\n'), total: libres.length };
+}
+const textoDisponibles = async (rifaId) => (await disponiblesDe(rifaId)).texto;
+
+// "19:00:00" → "7:00 pm"
+function fmtHora(h) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(h || ''));
+  if (!m) return '';
+  const hh = Number(m[1]);
+  return `${((hh + 11) % 12) + 1}:${m[2]} ${hh < 12 ? 'am' : 'pm'}`;
+}
+
+// Llena la plantilla del cliente con los datos de la rifa, AL MOMENTO de salir:
+// {nombre} {rifa} {premio} {fecha} {hora} {cuando} {precio} {precio_bs} {tasa}
+// {tasa_pesos} {tasa_efectivo} {tasa_bcv} {cuentas} {cantidad} {disponibles}.
+// Usa el mismo armado que el mensaje a vendedores (armarTexto), con el precio y el
+// premio de la página (no los de cada ciudad). Una línea con datos vacíos no sale.
+async function renderizar({ texto, rifaId = null, nombre = '' }) {
+  let t = String(texto || '');
+  if (!/\{\w+\}/.test(t)) return t.trim();
+  // {nombre}: si no tiene nombre, "¡Hola!" en vez de "¡Hola !"
+  const pn = primerNombre(nombre);
+  t = t.replace(/ ?\{nombre\}/gi, pn ? ` ${pn}` : '').replace(/^ /gm, '');
+  if (!rifaId) return t.replace(/\{(rifa|disponibles)\}/gi, '').trim();
+
+  const rv = require('../whatsapp/recordatoriosVendedores');
+  const { momentoDe } = require('./vendedoresRifa');
+  const rifa = await rv.leerRifa(rifaId);
+  if (!rifa) return t.trim();
+  const [tasas, disp] = await Promise.all([
+    rv.tasasDelDia().catch(() => ({})),
+    /\{(disponibles|cantidad)\}/i.test(t) ? disponiblesDe(rifaId) : Promise.resolve({ texto: '', total: 0 }),
+  ]);
+  t = t.replace(/\{hora\}/gi, fmtHora(rifa.hora_sorteo));
+  const momento = momentoDe(rifa.fecha_sorteo, rv.ahoraVE().fecha);
+  t = rv.armarTexto({
+    config: { mensaje: t }, rifa: { ...rifa, imagenes_ubicacion: [] },
+    vendedor: { vendedor_nombre: '' }, momento, tasas, libres: disp.total, ubicacion: null,
+  });
+  return t.replace(/\{disponibles\}/gi, disp.texto).replace(/\n{3,}/g, '\n\n').trim();
 }
 
 // El texto final para un cliente: variables reemplazadas + línea de baja
-function armarNota(texto, { nombre, rifaNombre, conBaja }) {
-  const cuerpo = String(texto || '').replace(/\{(\w+)\}/g, (t, k) => {
-    const v = { nombre: primerNombre(nombre), rifa: rifaNombre };
-    return k.toLowerCase() in v ? v[k.toLowerCase()] : t;
-  }).trim();
-  return [cuerpo, conBaja ? LINEA_BAJA : ''].filter(Boolean).join('\n\n');
+// Las variables se llenan al salir (renderizar), así salen al día aunque la tanda tarde.
+function armarNota(texto, { conBaja }) {
+  return [String(texto || '').trim(), conBaja ? LINEA_BAJA : ''].filter(Boolean).join('\n\n');
 }
 
 // Prueba: el mismo mensaje, pero solo al teléfono que diga el dueño (no toca la vuelta)
@@ -373,7 +424,8 @@ async function enviarPrueba({ telefono, mensaje = '', imagenUrl = null, rifaId =
   if (soloDigitos(telefono).length < 10) throw new Error('Escribe un teléfono válido');
   if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
   if (!String(mensaje || '').trim() && !imagenUrl) throw new Error('Escribe un mensaje o elige una rifa con imagen.');
-  const nota = armarNota(mensaje, { nombre: 'Jordyn', rifaNombre, conBaja });
+  // La prueba sale de una vez: se llena ya, como le llegaría a un cliente llamado Jordyn
+  const nota = await renderizar({ texto: armarNota(mensaje, { conBaja }), rifaId, nombre: 'Jordyn' });
   await envios.encolarPrueba({ destino: soloDigitos(telefono), imagenUrl, nota, rifaId, rifaNombre });
 }
 
@@ -402,7 +454,7 @@ async function enviarTanda({ mensaje = '', imagenUrl = null, rifaId = null, rifa
   let enviados = 0;
   for (const c of sel.rows) {
     try {
-      const nota = armarNota(texto, { nombre: c.nombre, rifaNombre, conBaja });
+      const nota = armarNota(texto, { conBaja });
       await envios.encolarCliente({ nombre: c.nombre, destino: c.telefono, imagenUrl, nota, rifaId, rifaNombre });
       enviados += 1;
     } catch (e) { console.error(`❌ [Cartera] ${c.nombre || c.telefono}: ${e.message}`); }
@@ -416,7 +468,7 @@ async function enviarTanda({ mensaje = '', imagenUrl = null, rifaId = null, rifa
 }
 
 module.exports = {
-  MENSAJE_DEFECTO, LINEA_BAJA, TAM_DEFECTO,
+  MENSAJE_DEFECTO, LINEA_BAJA, TAM_DEFECTO, VARIABLES, renderizar,
   listar, crear, crearMuchos, actualizar, eliminar, bajaPorTelefono, alResponder,
   resumen, enviarTanda, enviarPrueba,
   registrarDesdeCompra, registrarEnSegundoPlano, traerHistorico, textoDisponibles,

@@ -301,18 +301,22 @@ async function ciclo() {
   }
 }
 
-// {disponibles} se llena al salir (la tanda va a goteo y los números cambian)
-async function conDisponibles(envio) {
-  if (!envio.nota || !/\{disponibles\}/i.test(envio.nota)) return envio;
-  let lista = '';
-  try { lista = await require('../services/clientes').textoDisponibles(envio.rifa_id); }
-  catch (e) { console.error('[envios] disponibles:', e.message); }
-  return { ...envio, nota: envio.nota.replace(/\{disponibles\}/gi, lista).replace(/\n{3,}/g, '\n\n').trim() };
+// Mensaje de la cartera: sus variables ({nombre} {fecha} {precio} {disponibles}…) se
+// llenan al salir, porque la tanda va a goteo y los números/tasas cambian mientras tanto.
+async function prepararNota(envio) {
+  if (envio.tipo !== 'cliente' || !envio.nota || !/\{\w+\}/.test(envio.nota)) return envio;
+  try {
+    const nota = await require('../services/clientes').renderizar({ texto: envio.nota, rifaId: envio.rifa_id, nombre: envio.nombre });
+    return { ...envio, nota };
+  } catch (e) {
+    console.error('[envios] plantilla cliente:', e.message);
+    return { ...envio, nota: envio.nota.replace(/\{\w+\}/g, '').trim() };
+  }
 }
 
 async function enviar(envio, ab) {
   await actualizar(envio.id, { estado: 'enviando', intentos: envio.intentos + 1 });
-  envio = await conDisponibles(envio);
+  envio = await prepararNota(envio);
   const textos = (await obtenerConfig()).textos_envio || {};
   const t = salida(envio);
   try {

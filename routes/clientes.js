@@ -11,7 +11,7 @@ router.use(authMiddleware, soloDueno);
 
 // Plantilla por defecto del mensaje
 router.get('/defecto', (req, res) => {
-  res.json({ mensaje: clientes.MENSAJE_DEFECTO, linea_baja: clientes.LINEA_BAJA, tamano: clientes.TAM_DEFECTO });
+  res.json({ mensaje: clientes.MENSAJE_DEFECTO, linea_baja: clientes.LINEA_BAJA, tamano: clientes.TAM_DEFECTO, variables: clientes.VARIABLES });
 });
 
 // Resumen + vista previa de la próxima tanda

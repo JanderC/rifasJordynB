@@ -405,4 +405,4 @@ async function enviarATodos(rifaId, { mensaje = '', imagenUrl = null, conImagenC
   return { enviados, sin_telefono: sinTelefono };
 }
 
-module.exports = { MENSAJES_VIEJOS, ocupadas, revisar, panel, ejemplo, enviarPrueba, enviarATodos, ultimaConfig, numerosLibres, cuandoJuega, armarTexto, ahoraVE, MENSAJE_DEFECTO };
+module.exports = { MENSAJES_VIEJOS, ocupadas, revisar, panel, ejemplo, enviarPrueba, enviarATodos, ultimaConfig, numerosLibres, cuandoJuega, armarTexto, ahoraVE, MENSAJE_DEFECTO, tasasDelDia, leerRifa };

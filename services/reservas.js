@@ -28,6 +28,11 @@ const esquemaListo = (async () => {
            CHECK (estado IN ('pendiente','aprobado','rechazado','apartado'));
        END IF;
      END $$`,
+    // La página ya no pide cédula (ni correo): pasan a ser opcionales
+    `ALTER TABLE reservas_cliente ALTER COLUMN cedula DROP NOT NULL`,
+    `ALTER TABLE reservas_cliente ALTER COLUMN correo DROP NOT NULL`,
+    `ALTER TABLE ventas ALTER COLUMN cedula DROP NOT NULL`,
+    `ALTER TABLE ventas ALTER COLUMN correo DROP NOT NULL`,
     `CREATE INDEX IF NOT EXISTS idx_ventas_rifa_origen ON ventas (rifa_id, origen)`,
     `CREATE INDEX IF NOT EXISTS idx_reservas_telefono ON reservas_cliente (telefono)`,
     // max_dos_ventas era UNIQUE (rifa_id, numero, vendedor_id). Las ventas en línea se
@@ -231,6 +236,7 @@ async function crearReservasTx(client, datos) {
     pagador = null,              // quién envió el pago (métodos que lo piden, p. ej. Zelle)
   } = datos;
   const numeros = [...datos.numeros];
+  await esquemaListo;   // la cédula ya es opcional antes de la primera reserva
 
   const rifa = await infoRifa(client, rifa_id);
   if (!rifa) return { ok: false, status: 404, error: 'Rifa no encontrada' };

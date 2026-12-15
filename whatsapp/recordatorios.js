@@ -21,6 +21,7 @@
 //  método, el sistema le manda los datos y él envía la captura.
 // ============================================================
 const pool = require('../config/db');
+const plan = require('../services/plan');
 const chats = require('../services/waChats');
 const reservas = require('../services/reservas');
 const opciones = require('../services/rifaOpciones');
@@ -239,6 +240,7 @@ function salidaDe(jid, g) {
 }
 
 async function enviarRecordatorio(jid, etapa, g, cfg) {
+  await plan.consumir();   // recordatorios = envío masivo: cuentan para el plan
   const texto = mensajeRecordatorio(etapa, g, cfg);
   const s = salidaDe(jid, g);
   if (cfg.recordatorios_apartado?.con_imagen && s.enviarImagen) {
@@ -331,6 +333,7 @@ async function revisar() {
   const cfg = await obtenerConfig();
   const rc = cfg.recordatorios_apartado || {};
   if (!cfg.activo || !(t?.conectado() || personal.listoParaRecordatorios())) return;
+  if (plan.actual().masivosDia <= 0) return;   // el plan no incluye envíos masivos
   const generales = rc.activo !== false;   // apagarlos no toca las fechas que el dueño puso en cada rifa
   const esDeDia = deDia();   // los automáticos solo de día; los de fecha y hora propias, a la hora que puso el dueño
   const finalHoras = Math.min(12, Math.max(1, Number(rc.final_horas) || 2));
@@ -457,6 +460,7 @@ async function enviarAhoraRifa(rifaId) {
   await tablaLista;
   if (!t?.conectado()) throw new Error('WhatsApp no está conectado.');
   if (enCurso.has(rifaId)) throw new Error('Ya se están enviando los recordatorios de esta rifa.');
+  await plan.verificar(1);
   const rifa = await reservas.infoRifa(pool, rifaId);
   if (!rifa) throw new Error('Rifa no encontrada');
   const personas = (await pool.query(PERSONAS_APARTADAS, [rifaId])).rows;
@@ -492,6 +496,7 @@ async function enviarAhoraRifa(rifaId) {
 async function recordarAhora(ids) {
   await opciones.esquemaListo;
   if (!t?.conectado() && !personal.listoParaRecordatorios()) throw new Error('WhatsApp no está conectado.');
+  await plan.verificar(1);
   const filas = await pool.query(
     `SELECT id, rifa_id, telefono, wa_jid FROM reservas_cliente WHERE id = ANY($1) AND estado = 'apartado'`, [ids]);
   const f = filas.rows[0];

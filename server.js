@@ -79,6 +79,7 @@ app.use("/api/baileys", require("./routes/wa-baileys"));
 app.use("/api/numero-personal", require("./routes/numeroPersonal"));
 app.use("/api/talonarios", require("./routes/talonarios"));
 app.use("/api/clientes", require("./routes/clientes"));   // cartera de clientes (difusión por tandas)
+app.use("/api/plan", require("./routes/plan"));           // plan contratado: límites de envíos masivos
 app.use("/api/wa-chat", require("./routes/wa-chat"));      // panel de chats en tiempo real + bot/IA
 
 // ── WhatsApp Business ──────────────────────────────────────

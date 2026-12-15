@@ -19,6 +19,7 @@
 // ============================================================
 const pool = require('../config/db');
 const envios = require('../whatsapp/envios');
+const plan = require('./plan');
 
 const TAM_DEFECTO = 25;
 const TAM_MAX = 50;
@@ -424,6 +425,7 @@ async function enviarPrueba({ telefono, mensaje = '', imagenUrl = null, rifaId =
   if (soloDigitos(telefono).length < 10) throw new Error('Escribe un teléfono válido');
   if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
   if (!String(mensaje || '').trim() && !imagenUrl) throw new Error('Escribe un mensaje o elige una rifa con imagen.');
+  await plan.verificar(1);
   // La prueba sale de una vez: se llena ya, como le llegaría a un cliente llamado Jordyn
   const nota = await renderizar({ texto: armarNota(mensaje, { conBaja }), rifaId, nombre: 'Jordyn' });
   await envios.encolarPrueba({ destino: soloDigitos(telefono), imagenUrl, nota, rifaId, rifaNombre });
@@ -438,6 +440,8 @@ async function enviarTanda({ mensaje = '', imagenUrl = null, rifaId = null, rifa
 
   const activos = await activosCount();
   if (!activos) return { enviados: 0, vuelta: await cicloGuardado(), restantes: 0 };
+  // El plan: que quepa la tanda entera hoy (si no, ni se empieza)
+  await plan.verificar(Math.min(activos, Math.min(Math.max(Number(tamano) || TAM_DEFECTO, 1), TAM_MAX)));
 
   // Fija el ciclo si empieza una vuelta nueva
   const guardado = await cicloGuardado();

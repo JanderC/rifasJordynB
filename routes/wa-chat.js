@@ -124,6 +124,25 @@ router.get('/chats/:jid/mensajes', async (req, res) => {
   } catch (e) { err500(res, e); }
 });
 
+// Respaldo de mensajes: descarga la conversación completa (solo plan premium)
+router.get('/chats/:jid/exportar', async (req, res) => {
+  const plan = require('../services/plan');
+  if (plan.actual().historialDias) return res.status(402).json({ error: plan.MENSAJE, code: 'PLAN_LIMITE' });
+  try {
+    const { chat, mensajes } = await chats.exportarChat(req.params.jid);
+    const quien = (m) => (m.de_mi ? (m.autor === 'bot' ? 'Bot' : 'Yo') : (chat.nombre || 'Cliente'));
+    const lineas = mensajes.map((m) => {
+      const f = new Date(m.created_at).toLocaleString('es-VE', { timeZone: 'America/Caracas' });
+      const cuerpo = [m.texto, m.media_url && `[${m.tipo}] ${m.media_url}`].filter(Boolean).join(' ');
+      return `[${f}] ${quien(m)}: ${cuerpo}`;
+    });
+    const nombre = String(chat.nombre || chat.telefono || 'chat').replace(/[^\w\-]+/g, '_').slice(0, 40);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="chat-${nombre}.txt"`);
+    res.send(`Chat con ${chat.nombre || chat.jid} (${chat.telefono || ''})\n${mensajes.length} mensajes\n\n${lineas.join('\n')}\n`);
+  } catch (e) { err500(res, e); }
+});
+
 router.post('/chats/:jid/mensajes', async (req, res) => {
   const texto = String(req.body?.texto || '').trim();
   if (!texto) return res.status(400).json({ error: 'Escribe un mensaje.' });

@@ -12,6 +12,7 @@ const { datosBoleteria } = require('../services/boleteria');
 const metodosPago = require('../services/metodosPago');
 const opciones = require('../services/rifaOpciones');
 const envios = require('./envios');
+const plan = require('../services/plan');
 const { cloudinary } = require('../config/cloudinary');
 const { CARPETAS } = require('../services/imagenes');
 const { generarImagenVendedor } = require('../services/imagenVendedor');
@@ -305,6 +306,7 @@ async function ejemplo(rifaId, { config, imagenes_ubicacion: imagenes, ubicacion
 async function enviarPrueba(rifaId, datos, telefono) {
   if (String(telefono || '').replace(/\D/g, '').length < 10) throw new Error('Escribe un teléfono válido');
   if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
+  await plan.verificar(1);
   const e = await ejemplo(rifaId, datos);
   await envios.encolarPrueba({ destino: telefono, imagenUrl: e.imagen, nota: e.texto, rifaNombre: (await leerRifa(rifaId)).nombre });
 }
@@ -370,6 +372,7 @@ async function enviarATodos(rifaId, { mensaje = '', imagenUrl = null, conImagenC
   const rifa = await leerRifa(rifaId);
   if (!rifa) throw new Error('Rifa no encontrada');
   if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
+  await plan.verificar(1);
   const [bol, tasas] = await Promise.all([datosBoleteria(rifaId), tasasDelDia()]);
   const momento = momentoDe(rifa.fecha_sorteo, ahoraVE().fecha);
   // Los momentos de imagen a usar: los que eligió (en orden) o, si no eligió, el del día

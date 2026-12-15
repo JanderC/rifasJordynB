@@ -13,6 +13,7 @@ const opciones = require('../services/rifaOpciones');
 const envios   = require('../whatsapp/envios');
 const { datosBoleteria } = require('../services/boleteria');
 const recVendedores = require('../whatsapp/recordatoriosVendedores');
+const plan = require('../services/plan');
 
 /* ── Helper: valida array de ofertas ─────────────────────── */
 function validarOfertas(ofertas) {
@@ -830,6 +831,7 @@ router.post('/:id/vendedores/:vendedorId/enviar-numeros', authMiddleware, soloDu
     if (!rifaR.rows[0]) return res.status(404).json({ error: 'Rifa no encontrada' });
     if (!vendR.rows[0]) return res.status(404).json({ error: 'Vendedor no encontrado' });
     if (!vendR.rows[0].telefono) return res.status(400).json({ error: 'Ese vendedor no tiene teléfono' });
+    await plan.verificar(1);
     const imagenUrl = await subirSiEsBase64(imagen, { folder: CARPETAS.numerosVendedor });
     const envio = await envios.encolarNumerosVendedor({
       rifaId: req.params.id, rifaNombre: rifaR.rows[0].nombre, vendedorId: req.params.vendedorId,
@@ -837,6 +839,7 @@ router.post('/:id/vendedores/:vendedorId/enviar-numeros', authMiddleware, soloDu
     });
     res.json({ estado: envio.estado });
   } catch (err) {
+    if (plan.esLimite(err)) return res.status(402).json({ error: plan.MENSAJE, code: 'PLAN_LIMITE' });
     console.error('Error enviar-numeros:', err);
     res.status(500).json({ error: 'No se pudo dejar en la cola de WhatsApp' });
   }

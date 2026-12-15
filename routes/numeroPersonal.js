@@ -21,6 +21,9 @@ router.get('/', async (req, res) => {
 
 router.post('/codigo', async (req, res) => {
   if (req.body?.acepto !== true) return res.status(400).json({ error: 'Debes aceptar los términos para vincular el número.' });
+  // Una sesión más (además del número del negocio) solo con un plan que la incluya
+  const plan = require('../services/plan');
+  if (plan.actual().sesiones < 2) return res.status(402).json({ error: plan.MENSAJE, code: 'PLAN_LIMITE' });
   try { res.json({ codigo: await personal.pedirCodigo(req.user?.usuario || req.user?.nombre || req.user?.id) }); }
   catch (e) { res.status(400).json({ error: e.message }); }
 });

@@ -182,20 +182,38 @@ async function listarChats({ q = '', filtro = 'todos', limite = 60, antes = null
 
 // Mensajes de un chat, del más viejo al más nuevo.
 // antes=<id> para paginar hacia atrás; alrededor=<id> para saltar a un resultado de búsqueda.
+// Historial visible según el plan: el básico solo ve los últimos N días (no se borra nada;
+// al actualizar el plan aparece todo). Devuelve el filtro SQL sobre created_at.
+function desdePlan() {
+  const dias = require('./plan').actual().historialDias;
+  return dias ? `AND created_at >= NOW() - INTERVAL '${Number(dias)} days'` : '';
+}
+
 async function listarMensajes(jid, { antes = null, alrededor = null, limite = 50 } = {}) {
   await tablasListas;
   const lim = Math.min(Number(limite) || 50, 200);
+  const desde = desdePlan();
+  const limitado = !!desde;
   if (alrededor) {
     const [prev, next] = await Promise.all([
-      pool.query(`SELECT * FROM wa_chat_mensajes WHERE jid=$1 AND id <= $2 ORDER BY id DESC LIMIT $3`, [jid, alrededor, Math.ceil(lim / 2)]),
-      pool.query(`SELECT * FROM wa_chat_mensajes WHERE jid=$1 AND id > $2 ORDER BY id ASC LIMIT $3`, [jid, alrededor, Math.floor(lim / 2)]),
+      pool.query(`SELECT * FROM wa_chat_mensajes WHERE jid=$1 AND id <= $2 ${desde} ORDER BY id DESC LIMIT $3`, [jid, alrededor, Math.ceil(lim / 2)]),
+      pool.query(`SELECT * FROM wa_chat_mensajes WHERE jid=$1 AND id > $2 ${desde} ORDER BY id ASC LIMIT $3`, [jid, alrededor, Math.floor(lim / 2)]),
     ]);
-    return { mensajes: [...prev.rows.reverse(), ...next.rows], hayMas: prev.rows.length >= Math.ceil(lim / 2) };
+    return { mensajes: [...prev.rows.reverse(), ...next.rows], hayMas: prev.rows.length >= Math.ceil(lim / 2), historial_limitado: limitado };
   }
   const r = antes
-    ? await pool.query(`SELECT * FROM wa_chat_mensajes WHERE jid=$1 AND id < $2 ORDER BY id DESC LIMIT $3`, [jid, antes, lim])
-    : await pool.query(`SELECT * FROM wa_chat_mensajes WHERE jid=$1 ORDER BY id DESC LIMIT $2`, [jid, lim]);
-  return { mensajes: r.rows.reverse(), hayMas: r.rows.length === lim };
+    ? await pool.query(`SELECT * FROM wa_chat_mensajes WHERE jid=$1 AND id < $2 ${desde} ORDER BY id DESC LIMIT $3`, [jid, antes, lim])
+    : await pool.query(`SELECT * FROM wa_chat_mensajes WHERE jid=$1 ${desde} ORDER BY id DESC LIMIT $2`, [jid, lim]);
+  return { mensajes: r.rows.reverse(), hayMas: r.rows.length === lim, historial_limitado: limitado };
+}
+
+// Respaldo de mensajes (plan premium): toda la conversación, para descargar
+async function exportarChat(jid) {
+  await tablasListas;
+  const chat = (await pool.query(`SELECT jid, telefono, COALESCE(nombre_guardado, nombre, telefono, jid) AS nombre FROM wa_chats WHERE jid = $1`, [jid])).rows[0];
+  const r = await pool.query(`
+    SELECT created_at, de_mi, autor, tipo, texto, media_url FROM wa_chat_mensajes WHERE jid = $1 ORDER BY id ASC`, [jid]);
+  return { chat: chat || { jid }, mensajes: r.rows };
 }
 
 // Búsqueda global dentro de las conversaciones
@@ -207,7 +225,7 @@ async function buscarMensajes(q, limite = 40) {
            COALESCE(c.nombre_guardado, c.nombre, c.telefono, m.jid) AS chat_nombre
       FROM wa_chat_mensajes m
       JOIN wa_chats c ON c.jid = m.jid
-     WHERE m.texto ILIKE $1
+     WHERE m.texto ILIKE $1 ${desdePlan().replace('created_at', 'm.created_at')}
      ORDER BY m.created_at DESC
      LIMIT $2`, [`%${q.trim()}%`, Math.min(limite, 100)]);
   return r.rows;
@@ -282,6 +300,7 @@ module.exports = {
   actualizarChat,
   listarChats,
   listarMensajes,
+  exportarChat,
   buscarMensajes,
   historialReciente,
   marcarLeido,

@@ -20,6 +20,7 @@ const { obtenerConfig } = require('./botConfig');
 let t = null;   // transporte: { enviarImagen, enviarTexto, escribiendo, conectado, existeEnWhatsApp, toJID }
 function init(transporte) { t = transporte; }
 const personal = require('./numeroPersonal');
+const plan = require('../services/plan');
 
 // Por dónde sale un envío: por el número personal si el dueño lo puso como principal y está
 // conectado (solo a números de teléfono; un chat @lid es del número del negocio)
@@ -249,6 +250,12 @@ async function ciclo() {
     if (!t?.conectado() && !personal.esPrincipal()) return;
     const ab = (await obtenerConfig()).antiban;
 
+    // Plan sin envíos masivos: los masivos en espera no salen (quedan con el aviso del plan)
+    if (plan.actual().masivosDia <= 0) {
+      await pool.query(`UPDATE wa_envios SET estado = 'error', error = $1
+                         WHERE estado IN ('en_cola', 'esperando_cliente') AND tipo = ANY($2)`, [plan.MENSAJE, [...ES_MASIVO]]);
+    }
+
     // Los que esperaban por el tope diario vuelven a la cola cuando se cumple su espera
     await pool.query(`UPDATE wa_envios SET estado = 'en_cola' WHERE estado = 'esperando_cliente' AND proximo_at <= NOW()`);
 
@@ -314,7 +321,20 @@ async function prepararNota(envio) {
   }
 }
 
+// Masivos (cartera de clientes y difusión a vendedores): cuentan para el plan.
+// Los tickets no: siempre salen.
+const ES_MASIVO = new Set(['cliente', 'numeros_vendedor']);
+
 async function enviar(envio, ab) {
+  if (ES_MASIVO.has(envio.tipo)) {
+    try { await plan.consumir(); }
+    catch (e) {
+      if (!plan.esLimite(e)) throw e;
+      await actualizar(envio.id, { estado: 'error', error: plan.MENSAJE });
+      despertar();
+      return;
+    }
+  }
   await actualizar(envio.id, { estado: 'enviando', intentos: envio.intentos + 1 });
   envio = await prepararNota(envio);
   const textos = (await obtenerConfig()).textos_envio || {};

@@ -5,27 +5,32 @@
 //  backend ('premium'; sin ella o cualquier otro valor = 'basico'). Jordyn no
 //  puede cambiarlo desde la página.
 //
-//  Qué limita (solo lo MASIVO; el bot y los tickets nunca se frenan, para no
-//  dejar sin respuesta a los compradores):
-//   - Difusión a vendedores (publicidad y números), cartera de clientes y
-//     recordatorios de pago: básico = 0 al día (bloqueado), premium = 500 al día.
-//   - Sesiones de WhatsApp vinculadas: básico 1 (solo el del negocio), premium 3.
-//   - Historial de chats: básico ve los últimos 7 días; premium todo + descarga.
+//  Básico: SIN WhatsApp. Al arrancar el servidor se desvinculan el número del
+//  sistema y el personal, y no se envía nada (ni bot ni tickets) hasta actualizar.
+//
+//  Premium — WhatsApp completo, con estos topes:
+//   - Envíos masivos (difusión a vendedores, cartera de clientes, recordatorios
+//     de pago): 500 al día. El bot y los tickets no cuentan ni se frenan.
+//   - 3 sesiones vinculadas; historial de chats completo + descarga (respaldo).
+//  (Básico: historial de chats solo de los últimos 7 días.)
 // ============================================================
 const pool = require('../config/db');
 
 const PLANES = {
-  basico:  { clave: 'basico',  nombre: 'Básico',  masivosDia: 0,   sesiones: 1, historialDias: 7 },
-  premium: { clave: 'premium', nombre: 'Premium', masivosDia: 500, sesiones: 3, historialDias: null },
+  basico:  { clave: 'basico',  nombre: 'Básico',  whatsapp: false, masivosDia: 0,   sesiones: 0, historialDias: 7 },
+  premium: { clave: 'premium', nombre: 'Premium', whatsapp: true,  masivosDia: 500, sesiones: 3, historialDias: null },
 };
-const MENSAJE = 'Límite de mensajes alcanzado. Actualiza tu plan: 500 mensajes diarios, 3 sesiones vinculadas y respaldo de mensajes.';
+const MENSAJE_BLOQUEO = 'No se pueden enviar mensajes hasta actualizar tu plan.';
+const MENSAJE_TOPE = 'Límite de mensajes alcanzado. Actualiza tu plan: 500 mensajes diarios, 3 sesiones vinculadas y respaldo de mensajes.';
 
 const actual = () => (String(process.env.PLAN || '').trim().toLowerCase() === 'premium' ? PLANES.premium : PLANES.basico);
+// El aviso que corresponde: sin WhatsApp en el plan, o tope del día alcanzado
+const mensaje = () => (actual().whatsapp ? MENSAJE_TOPE : MENSAJE_BLOQUEO);
 
 class LimitePlan extends Error {
-  constructor(msg = MENSAJE) { super(msg); this.code = 'PLAN_LIMITE'; this.status = 402; }
+  constructor(msg = mensaje()) { super(msg); this.code = 'PLAN_LIMITE'; this.status = 402; }
 }
-const esLimite = (e) => e?.code === 'PLAN_LIMITE' || /Actualiza tu plan/i.test(String(e?.message || ''));
+const esLimite = (e) => e?.code === 'PLAN_LIMITE' || /actualiza(r)? tu plan/i.test(String(e?.message || ''));
 
 const tablaLista = pool.query(`
   CREATE TABLE IF NOT EXISTS plan_uso (
@@ -63,7 +68,8 @@ async function consumir() {
 
 async function resumen() {
   const p = actual();
-  return { ...p, usados_hoy: await usadosHoy(), mensaje: MENSAJE, bloqueado: p.masivosDia <= 0 };
+  return { ...p, usados_hoy: await usadosHoy(), mensaje: mensaje(), bloqueado: p.masivosDia <= 0 };
 }
 
-module.exports = { PLANES, MENSAJE, actual, LimitePlan, esLimite, verificar, consumir, usadosHoy, resumen };
+// Compatibilidad: plan.MENSAJE es el aviso vigente
+module.exports = { PLANES, get MENSAJE() { return mensaje(); }, MENSAJE_BLOQUEO, MENSAJE_TOPE, mensaje, actual, LimitePlan, esLimite, verificar, consumir, usadosHoy, resumen };

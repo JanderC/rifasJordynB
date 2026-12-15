@@ -50,6 +50,8 @@ let reconnectTimer   = null;
 let iniciando        = false;
 let ultimoError      = null;   // { code, motivo, at }
 let conectadoDesde   = null;
+let bloqueoPlan      = null;   // mensaje si el plan no permite WhatsApp (no conecta ni envía)
+let desvinculando    = false;  // conectando solo para cerrar la sesión por el plan
 const MAX_ESPERA_RECONEXION_MS = 60 * 1000;
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
@@ -178,6 +180,7 @@ const MOTIVOS = {
 // Programa un (re)inicio; nunca hay dos pendientes a la vez
 function programarInicio(ms) {
   clearTimeout(reconnectTimer);
+  if (bloqueoPlan && !desvinculando) return;   // el plan no permite conectar
   reconnectTimer = setTimeout(() => {
     startWhatsApp().catch((err) => {
       console.error('❌ [WhatsApp] Error iniciando:', err.message);
@@ -197,6 +200,7 @@ function soltarSocket() {
 }
 
 async function startWhatsApp() {
+  if (bloqueoPlan && !desvinculando) { connectionStatus = 'bloqueado'; return; }
   if (iniciando) return;
   iniciando = true;
   try {
@@ -459,6 +463,7 @@ function toJID(numero) {
 }
 
 function assertConnected() {
+  if (bloqueoPlan) throw new Error(bloqueoPlan);
   if (!sock || connectionStatus !== 'open') {
     throw new Error('WhatsApp no está conectado. Vincúlalo desde WhatsApp → Conexión.');
   }
@@ -613,8 +618,9 @@ function getStatus() {
   // El código de vinculación vence a los ~2 min (o antes si WhatsApp rota la conexión)
   const codigoVigente = pairingCode && Date.now() - pairingCode.at < 2 * 60 * 1000 ? pairingCode : null;
   return {
-    status: connectionStatus,
-    hasQR: !!currentQR,
+    status: bloqueoPlan ? 'bloqueado' : connectionStatus,
+    bloqueo_plan: bloqueoPlan,
+    hasQR: !!currentQR && !bloqueoPlan,
     pairingCode: codigoVigente ? codigoVigente.code : null,
     pairingNumero: codigoVigente ? codigoVigente.numero : null,
     numeroConectado: sock?.user?.id ? sock.user.id.split(':')[0].split('@')[0] : null,
@@ -639,6 +645,7 @@ async function getQRBase64() {
 
 // Vincular sin QR: WhatsApp → Dispositivos vinculados → Vincular con número de teléfono
 async function requestPairingCode(numero) {
+  if (bloqueoPlan) throw new Error(bloqueoPlan);
   let n = String(numero || '').replace(/\D/g, '');
   if (n.startsWith('0')) n = '58' + n.slice(1);   // mismo criterio que toJID
   if (n.length < 10) throw new Error('Número inválido: incluye el código de país (ej. 584241234567).');
@@ -679,6 +686,34 @@ async function logout() {
   programarInicio(1000);
 }
 
+// El plan no incluye WhatsApp: cierra la sesión (también en el teléfono: el
+// dispositivo desaparece de "Dispositivos vinculados") y no vuelve a conectar.
+// Para eso conecta un momento con la sesión guardada; si no hay sesión, solo la limpia.
+async function desvincularPorPlan(mensaje) {
+  bloqueoPlan = mensaje;
+  desvinculando = true;
+  try {
+    await startWhatsApp();
+    const limite = Date.now() + 45000;
+    while (Date.now() < limite && connectionStatus !== 'open' && !currentQR) await sleep(500);
+    clearTimeout(reconnectTimer);
+    const s = soltarSocket();
+    if (s) {
+      if (connectionStatus === 'open') { try { await s.logout(); console.log('🔌 [WhatsApp] Sesión cerrada por el plan.'); } catch (_) {} }
+      try { s.end(undefined); } catch (_) {}
+    }
+    clearSession();
+    await borradoPendiente;
+  } finally {
+    desvinculando = false;
+    clearTimeout(reconnectTimer);
+    connectionStatus = 'bloqueado';
+    currentQR = null;
+    pairingCode = null;
+    conectadoDesde = null;
+  }
+}
+
 // Reset forzado: borra la sesión local (sin avisar al teléfono) y pide QR nuevo
 async function resetAndReconnect() {
   console.log('🔁 [WhatsApp] Reset forzado solicitado...');
@@ -695,6 +730,7 @@ async function resetAndReconnect() {
 
 module.exports = {
   startWhatsApp,
+  desvincularPorPlan,
   // envío
   enviarTexto,
   enviarImagen,

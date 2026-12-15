@@ -120,7 +120,15 @@ app.listen(PORT, () => {
   // WhatsApp (Baileys) arranca solo con el servidor: si hay sesión guardada
   // se reconecta sin escanear; si no, deja el QR listo en /api/baileys/qr.
   // WA_AUTOSTART=false para no arrancarlo (p. ej. en local y no pelear la sesión).
-  if (process.env.WA_AUTOSTART !== 'false') {
+  const plan = require('./services/plan');
+  if (process.env.WA_AUTOSTART !== 'false' && !plan.actual().whatsapp) {
+    // El plan no incluye WhatsApp: se desvinculan los dos números y no se conecta nada
+    console.log(`🔒 [Plan] ${plan.MENSAJE_BLOQUEO}`);
+    (async () => {
+      await require('./whatsapp/whatsappService').desvincularPorPlan(plan.MENSAJE_BLOQUEO).catch((e) => console.error('❌ [Plan] WhatsApp:', e.message));
+      await require('./whatsapp/numeroPersonal').desvincularPorPlan(plan.MENSAJE_BLOQUEO).catch((e) => console.error('❌ [Plan] Número personal:', e.message));
+    })();
+  } else if (process.env.WA_AUTOSTART !== 'false') {
     startWhatsApp().catch((err) => console.error('❌ [WhatsApp] No se pudo iniciar:', err.message));
     // El número personal solo se reconecta si ya estaba vinculado
     require('./whatsapp/numeroPersonal').arrancar().catch((err) => console.error('❌ [Número personal] No se pudo iniciar:', err.message));

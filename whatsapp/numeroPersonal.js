@@ -101,7 +101,10 @@ function programarRespaldo(ms = 4000) {
   respaldoTimer = setTimeout(() => sesion.respaldar(DIR).catch((e) => console.error('❌ [Número personal] respaldo:', e.message)), ms);
 }
 
+let bloqueoPlan = null;   // mensaje si el plan no permite WhatsApp
+
 async function iniciar() {
+  if (bloqueoPlan && !desvinculandoPlan) return;
   clearTimeout(timer);
   const anterior = soltar();
   if (anterior) { try { anterior.end(undefined); } catch (_) {} }
@@ -195,6 +198,7 @@ async function alCambiar({ connection, lastDisconnect, qr }) {
 
 // ── Acciones del panel ───────────────────────────────────────
 async function pedirCodigo(usuario) {
+  if (bloqueoPlan) throw new Error(bloqueoPlan);
   await tablaLista;
   if (estado === 'conectado') throw new Error('El número personal ya está vinculado.');
   // Siempre desde cero: un código solo sirve con una sesión nueva
@@ -279,6 +283,7 @@ async function procesar() {
     try {
       if (cuenta.fecha !== hoyVE()) cuenta = { fecha: hoyVE(), n: 0 };
       if (cuenta.n >= MAX_POR_DIA) throw new Error(`Límite diario de ${MAX_POR_DIA} mensajes del número personal (protección anti-bloqueo).`);
+      if (bloqueoPlan) throw new Error(bloqueoPlan);
       if (estado !== 'conectado' || !sock) throw new Error('El número personal no está conectado.');
       const falta = azar(...PAUSA) - (Date.now() - ultimo);
       if (falta > 0) await sleep(falta);
@@ -331,13 +336,34 @@ const esPrincipal = () => principal && conectado();
 const listoParaRecordatorios = esPrincipal;
 
 // Al arrancar: solo si ya había una sesión vinculada (sin sesión no se abre nada)
+// El plan no incluye WhatsApp: si estaba vinculado, conecta un momento para cerrar la
+// sesión (sale de "Dispositivos vinculados" del teléfono) y ya no vuelve a conectar.
+let desvinculandoPlan = false;
+async function desvincularPorPlan(mensaje) {
+  bloqueoPlan = mensaje;
+  await leerConfig().catch(() => {});
+  if (!(await sesion.hay().catch(() => false)) && estado === 'desvinculado') return;
+  desvinculandoPlan = true;
+  try {
+    if (estado !== 'conectado') await iniciar().catch(() => {});
+    const limite = Date.now() + 45000;
+    while (Date.now() < limite && estado !== 'conectado') await sleep(500);
+    await desvincular();
+    console.log('🔌 [Número personal] Desvinculado por el plan.');
+  } finally {
+    desvinculandoPlan = false;
+    clearTimeout(timer);
+  }
+}
+
 async function arrancar() {
+  if (bloqueoPlan) return;
   await leerConfig().catch(() => {});
   if (!(await sesion.hay().catch(() => false))) return;
   iniciar().catch((e) => { ultimoError = { motivo: e.message, at: new Date() }; reintentar(15000); });
 }
 
 module.exports = {
-  arrancar, panel, pedirCodigo, desvincular, ponerPrincipal, enviarPrueba,
+  arrancar, desvincularPorPlan, panel, pedirCodigo, desvincular, ponerPrincipal, enviarPrueba,
   enviarTexto, enviarImagen, conectado, esPrincipal, listoParaRecordatorios, NUMERO,
 };

@@ -26,7 +26,8 @@ const { NUMERO, VISIBLE, TERMINOS, AVISO } = require('../config/numeroPersonal')
 const DIR = process.env.WA_PERSONAL_SESSION_PATH || path.join(__dirname, 'sessions_personal');
 const sesion = crear('wa_personal_sesion_archivos', 'Número personal');
 const CODIGO_VENCE_MS = 3 * 60 * 1000;
-const MAX_POR_DIA = 300;            // tope de envíos por día desde el número personal (varias rifas × sus vendedores)
+// Tope de envíos por día desde el número personal: el del plan (premium = 500)
+const topeDia = () => require('../services/plan').actual().masivosDia || 300;
 const PAUSA = [8000, 18000];        // entre un envío y otro (además de la pausa de los recordatorios)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -264,7 +265,7 @@ async function panel() {
     ultimo_error: ultimoError,
     principal: !!cfg.principal,
     terminos_at: cfg.terminos_at || null, vinculado_at: cfg.vinculado_at || null,
-    enviados_hoy: hoy.rows[0].enviados, errores_hoy: hoy.rows[0].errores, tope_dia: MAX_POR_DIA,
+    enviados_hoy: hoy.rows[0].enviados, errores_hoy: hoy.rows[0].errores, tope_dia: topeDia(),
     en_cola: cola.length,
   };
 }
@@ -282,7 +283,7 @@ async function procesar() {
     const tarea = cola.shift();
     try {
       if (cuenta.fecha !== hoyVE()) cuenta = { fecha: hoyVE(), n: 0 };
-      if (cuenta.n >= MAX_POR_DIA) throw new Error(`Límite diario de ${MAX_POR_DIA} mensajes del número personal (protección anti-bloqueo).`);
+      if (cuenta.n >= topeDia()) throw new Error(`Límite diario de ${topeDia()} mensajes del número personal (protección anti-bloqueo).`);
       if (bloqueoPlan) throw new Error(bloqueoPlan);
       if (estado !== 'conectado' || !sock) throw new Error('El número personal no está conectado.');
       const falta = azar(...PAUSA) - (Date.now() - ultimo);

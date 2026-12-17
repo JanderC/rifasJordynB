@@ -311,6 +311,10 @@ async function ciclo() {
 // Mensaje de la cartera: sus variables ({nombre} {fecha} {precio} {disponibles}…) se
 // llenan al salir, porque la tanda va a goteo y los números/tasas cambian mientras tanto.
 async function prepararNota(envio) {
+  // Publicidad a vendedores: {disponibles} = los libres de la página, al momento de salir
+  if (envio.tipo === 'numeros_vendedor' && envio.rifa_id && /\{disponibles\}/i.test(envio.nota || '')) {
+    return { ...envio, nota: await require('./recordatoriosVendedores').ponerDisponibles(envio.nota, envio.rifa_id) };
+  }
   if (envio.tipo !== 'cliente' || !envio.nota || !/\{\w+\}/.test(envio.nota)) return envio;
   try {
     const nota = await require('../services/clientes').renderizar({ texto: envio.nota, rifaId: envio.rifa_id, nombre: envio.nombre });

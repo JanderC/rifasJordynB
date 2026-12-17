@@ -107,6 +107,13 @@ async function tasasDelDia() {
   return { ...t, bcv: ref?.bcv?.valor || 0, paralelo: ref?.paralelo?.valor || 0, efectivo: ref?.oficial?.valor || t.copUsdBs || 0 };
 }
 
+// {disponibles}: los números libres de la rifa, los mismos de la página del cliente
+async function ponerDisponibles(texto, rifaId) {
+  if (!texto || !/\{disponibles\}/i.test(texto)) return texto;
+  const lista = await require('../services/clientes').textoDisponibles(rifaId).catch(() => '');
+  return texto.replace(/\{disponibles\}/gi, lista).replace(/\n{3,}/g, '\n\n').trim();
+}
+
 // ubicacion: la ciudad del vendedor (su precio y su premio); sin ella, la de vendedor.ubicacion
 function armarTexto({ config, rifa, vendedor, momento, tasas, libres, ubicacion }) {
   const cond = condicionesDe(rifa, ubicacion !== undefined ? ubicacion : vendedor.ubicacion);
@@ -135,9 +142,6 @@ function armarTexto({ config, rifa, vendedor, momento, tasas, libres, ubicacion 
     cuentas: textoCuentas(),
     cantidad: String(Array.isArray(libres) ? libres.length : libres),
   };
-  // {disponibles}: sus números libres (solo cuando llegan los números; la cartera de
-  // clientes pone los suyos después, por eso ahí no se toca)
-  if (Array.isArray(libres)) v.disponibles = libres.join(' · ');
   // Sale como se escribió la variable: {CUANDO} → "EL SÁBADO", {Cuando} → "El sábado"
   const comoSeEscribio = (k, val) => {
     if (k === k.toUpperCase()) return val.toLocaleUpperCase('es');
@@ -298,10 +302,12 @@ async function ejemplo(rifaId, { config, imagenes_ubicacion: imagenes, ubicacion
     || lista[0] || { vendedor_nombre: 'Pedro', ubicacion: null, numeros_fijos: [] };
   const cual = ['dia', 'manana', 'hoy'].includes(momento) ? momento : momentoDe(rifa.fecha_sorteo, ahoraVE().fecha);
   const libres = numerosLibres(v, dig);
+  const texto = armarTexto({ config: limpiarConfig(config), rifa: prueba, vendedor: v, momento: cual, tasas, libres, ubicacion: ubicacion === DEMAS ? null : ubicacion ?? v.ubicacion });
   return {
     vendedor: v.vendedor_nombre,
     imagen: imagenDe(prueba, ubicacion === DEMAS ? null : ubicacion ?? v.ubicacion, cual),
-    texto: armarTexto({ config: limpiarConfig(config), rifa: prueba, vendedor: v, momento: cual, tasas, libres, ubicacion: ubicacion === DEMAS ? null : ubicacion ?? v.ubicacion }),
+    // {disponibles} (los libres de la página) se pone al salir cada mensaje; aquí, para la vista previa
+    texto: await ponerDisponibles(texto, rifaId),
   };
 }
 
@@ -311,7 +317,7 @@ async function enviarPrueba(rifaId, datos, telefono) {
   if (!envios.conectado()) throw new Error('WhatsApp no está conectado.');
   await plan.verificar(1);
   const e = await ejemplo(rifaId, datos);
-  await envios.encolarPrueba({ destino: telefono, imagenUrl: e.imagen, nota: e.texto, rifaNombre: (await leerRifa(rifaId)).nombre });
+  await envios.encolarPrueba({ destino: telefono, imagenUrl: e.imagen, nota: e.texto, rifaNombre: (await leerRifa(rifaId)).nombre, rifaId });
 }
 
 // Lo último que el dueño configuró en una rifa: así la próxima arranca igual
@@ -411,4 +417,4 @@ async function enviarATodos(rifaId, { mensaje = '', imagenUrl = null, conImagenC
   return { enviados, sin_telefono: sinTelefono };
 }
 
-module.exports = { MENSAJES_VIEJOS, ocupadas, revisar, panel, ejemplo, enviarPrueba, enviarATodos, ultimaConfig, numerosLibres, cuandoJuega, armarTexto, ahoraVE, MENSAJE_DEFECTO, tasasDelDia, leerRifa };
+module.exports = { ponerDisponibles, MENSAJES_VIEJOS, ocupadas, revisar, panel, ejemplo, enviarPrueba, enviarATodos, ultimaConfig, numerosLibres, cuandoJuega, armarTexto, ahoraVE, MENSAJE_DEFECTO, tasasDelDia, leerRifa };

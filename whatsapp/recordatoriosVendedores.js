@@ -133,8 +133,11 @@ function armarTexto({ config, rifa, vendedor, momento, tasas, libres, ubicacion 
     tasa_pesos: tasas.copUsd ? `${fmt(tasas.copUsd, 0)} pesos` : '',   // el dólar por Zelle (la que pone el dueño)
     tasa_efectivo: tasas.efectivo ? `${fmt(tasas.efectivo, 0)} pesos` : '',
     cuentas: textoCuentas(),
-    cantidad: String(libres),
+    cantidad: String(Array.isArray(libres) ? libres.length : libres),
   };
+  // {disponibles}: sus números libres (solo cuando llegan los números; la cartera de
+  // clientes pone los suyos después, por eso ahí no se toca)
+  if (Array.isArray(libres)) v.disponibles = libres.join(' · ');
   // Sale como se escribió la variable: {CUANDO} → "EL SÁBADO", {Cuando} → "El sábado"
   const comoSeEscribio = (k, val) => {
     if (k === k.toUpperCase()) return val.toLocaleUpperCase('es');
@@ -166,7 +169,7 @@ async function encolarVendedor({ rifa, v, config, hoy, tasas }) {
   await envios.encolarPublicidadVendedor({
     rifaId: rifa.id, rifaNombre: rifa.nombre, nombre: v.vendedor_nombre, destino: v.telefono,
     imagenUrl: imagenDe(rifa, v.ubicacion, momento),
-    nota: armarTexto({ config, rifa, vendedor: v, momento, tasas, libres: numeros.length }),
+    nota: armarTexto({ config, rifa, vendedor: v, momento, tasas, libres: numeros }),
   });
   return true;
 }
@@ -192,7 +195,7 @@ async function encolarTablita({ rifa, v, tablita, hoy, tasas }) {
     folder: CARPETAS.numerosVendedor, public_id: `${rifa.id}_${v.vendedor_id}`, overwrite: true, invalidate: true,
   });
   // Sin texto propio sale solo la imagen
-  const nota = tablita.mensaje ? armarTexto({ config: { mensaje: tablita.mensaje }, rifa, vendedor: v, momento, tasas, libres: numeros.length }) : null;
+  const nota = tablita.mensaje ? armarTexto({ config: { mensaje: tablita.mensaje }, rifa, vendedor: v, momento, tasas, libres: numeros }) : null;
   await envios.encolarNumerosVendedor({
     rifaId: rifa.id, rifaNombre: rifa.nombre, vendedorId: v.vendedor_id, nombre: v.vendedor_nombre,
     destino: v.telefono, imagenUrl: subida.secure_url, nota,
@@ -294,7 +297,7 @@ async function ejemplo(rifaId, { config, imagenes_ubicacion: imagenes, ubicacion
   const v = lista.find((x) => (ubicacion === DEMAS ? !prueba.imagenes_ubicacion.some((i) => mismaCiudad(i.ubicacion, x.ubicacion)) : mismaCiudad(x.ubicacion, ubicacion)))
     || lista[0] || { vendedor_nombre: 'Pedro', ubicacion: null, numeros_fijos: [] };
   const cual = ['dia', 'manana', 'hoy'].includes(momento) ? momento : momentoDe(rifa.fecha_sorteo, ahoraVE().fecha);
-  const libres = numerosLibres(v, dig).length;
+  const libres = numerosLibres(v, dig);
   return {
     vendedor: v.vendedor_nombre,
     imagen: imagenDe(prueba, ubicacion === DEMAS ? null : ubicacion ?? v.ubicacion, cual),
@@ -386,7 +389,7 @@ async function enviarATodos(rifaId, { mensaje = '', imagenUrl = null, conImagenC
     if (!incluir(v)) continue;
     if (!v.telefono) { sinTelefono += 1; continue; }
     try {
-      const libres = numerosLibres(v, digitos(rifa)).length;
+      const libres = numerosLibres(v, digitos(rifa));
       const nota = mensaje ? armarTexto({ config: { mensaje }, rifa, vendedor: v, momento, tasas, libres }) : null;
       // Las imágenes que le llegan: la fija (resultado) y/o las de su ciudad en los momentos elegidos
       const imgs = [];

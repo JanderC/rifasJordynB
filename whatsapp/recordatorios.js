@@ -529,4 +529,4 @@ setInterval(() => {
   revisar().catch((e) => console.error('❌ [Recordatorios]', e.message)).finally(() => { revisando = false; });
 }, 5 * 60000).unref();
 
-module.exports = { init, revisar, recordarAhora, panel, guardarProgramados, enviarAhoraRifa, vincularApartados, estadoDeApartado, etapaQueToca, tocaCada, tocaProgramado, tocaDias, textoRecordatorio, mensajeRecordatorio };
+module.exports = { jidDe, init, revisar, recordarAhora, panel, guardarProgramados, enviarAhoraRifa, vincularApartados, estadoDeApartado, etapaQueToca, tocaCada, tocaProgramado, tocaDias, textoRecordatorio, mensajeRecordatorio };

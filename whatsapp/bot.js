@@ -1420,12 +1420,12 @@ async function revisarApartadosVencidos() {
   const porChat = new Map();
   for (const rv of liberadas) {
     if (!rv.wa_jid) continue;
-    const e = porChat.get(rv.wa_jid) || { numeros: [], nombre: rv.nombre_cliente, ids: [] };
+    const e = porChat.get(rv.wa_jid) || { numeros: [], nombre: rv.nombre_cliente, ids: [], telefono: rv.telefono };
     e.numeros.push(String(rv.numero).trim());
     e.ids.push(rv.id);
     porChat.set(rv.wa_jid, e);
   }
-  for (const [jid, { numeros, nombre, ids }] of porChat) {
+  for (const [jid, { numeros, nombre, ids, telefono }] of porChat) {
     const chat = await chats.obtenerChat(jid);
     if (!chat) continue;
     const ec = chat.estado_compra;
@@ -1433,12 +1433,18 @@ async function revisarApartadosVencidos() {
       // Se guarda la compra: si la captura llega tarde se registra igual (si siguen libres)
       await chats.actualizarChat(jid, { estado_compra: { ...ec, paso: 'apartado_vencido', reservas: [], vencio: Date.now() } });
     }
-    await chats.guardarMensaje({ jid, deMi: true, autor: 'sistema', texto: `⌛ Apartado vencido sin comprobante · números ${numeros.join(', ')} liberados` });
-    if (cfg.activo && chat.bot_activo && transporte?.conectado()) {
+    // El aviso al cliente sale SOLO por el número personal del dueño (como los
+    // recordatorios): el del sistema no manda mensajes por su cuenta, para que no lo
+    // bloqueen. Si el personal no está conectado, no se avisa.
+    const personal = require('./numeroPersonal');
+    const pj = recordatorios.jidDe(telefono || chat.telefono) || (/@s\.whatsapp\.net$/.test(jid) ? jid : null);
+    const avisar = cfg.activo && chat.bot_activo && personal.conectado() && pj;
+    await chats.guardarMensaje({ jid, deMi: true, autor: 'sistema', texto: `⌛ Apartado vencido sin comprobante · números ${numeros.join(', ')} liberados${avisar ? ' · aviso desde el número personal' : ''}` });
+    if (avisar) {
       const primer = String(nombre || '').split(' ')[0];
-      await responder(jid, `Hola${primer ? ' ' + primer : ''}, como no me llegó el comprobante liberé ${numeros.length > 1 ? 'los números' : 'el número'} ${numeros.join(', ')} 🙏
+      personal.enviarTexto(pj, `Hola${primer ? ' ' + primer : ''}, como no me llegó el comprobante liberé ${numeros.length > 1 ? 'los números' : 'el número'} ${numeros.join(', ')} 🙏
 
-Si todavía lo quieres, avísame y lo reviso de nuevo.`, cfg).catch(() => {});
+Si todavía lo quieres, avísame y lo reviso de nuevo.`, 'aviso').catch((e) => console.error('❌ [Bot] Aviso de apartado vencido:', e.message));
     }
   }
 }

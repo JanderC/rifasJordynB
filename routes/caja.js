@@ -1090,4 +1090,30 @@ router.get('/semanas/:id/por-zona', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── Cobrarle al vendedor por WhatsApp ──────────────────────
+// POST /api/caja/rifas/:rifaId/vendedores/:vendedorId/cobrar-whatsapp  { texto }
+// Sale SOLO por el número personal del dueño (el del sistema no se usa para esto).
+router.post('/rifas/:rifaId/vendedores/:vendedorId/cobrar-whatsapp', async (req, res) => {
+  const texto = String(req.body?.texto || '').trim();
+  if (!texto) return res.status(400).json({ error: 'Escribe el mensaje' });
+  if (texto.length > 3000) return res.status(400).json({ error: 'El mensaje es muy largo' });
+  try {
+    const personal = require('../whatsapp/numeroPersonal');
+    if (!personal.conectado()) return res.status(400).json({ error: 'Tu número personal no está conectado. Vincúlalo en WhatsApp → Número personal.' });
+    const v = (await pool.query(`SELECT nombre, telefono FROM users WHERE id = $1`, [req.params.vendedorId])).rows[0];
+    if (!v) return res.status(404).json({ error: 'Vendedor no encontrado' });
+    let n = String(v.telefono || '').replace(/\D/g, '');
+    if (n.startsWith('0')) n = '58' + n.slice(1);
+    if (n.startsWith('580')) n = '58' + n.slice(3);
+    if (n.length < 10) return res.status(400).json({ error: `${v.nombre} no tiene un teléfono válido` });
+    // Va a la cola anti-bloqueo del número personal; no se espera a que salga
+    personal.enviarTexto(`${n}@s.whatsapp.net`, texto, 'cobro')
+      .catch((e) => console.error(`❌ [Caja] Cobro a ${v.nombre}:`, e.message));
+    res.json({ ok: true, telefono: n });
+  } catch (e) {
+    console.error('cobrar-whatsapp:', e);
+    res.status(500).json({ error: 'Error del servidor' });
+  }
+});
+
 module.exports = router;

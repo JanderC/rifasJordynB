@@ -845,6 +845,31 @@ router.post('/:id/vendedores/:vendedorId/enviar-numeros', authMiddleware, soloDu
   }
 });
 
+// ── POST /api/rifas/:id/vendedores/:vendedorId/enviar-ticket-wa ──
+// Imprimir boletos → «Enviar por WhatsApp»: un ticket (imagen) por llamada, sin texto.
+// Sale SOLO por el número personal del dueño (cola anti-bloqueo, en el orden recibido).
+router.post('/:id/vendedores/:vendedorId/enviar-ticket-wa', authMiddleware, soloDueno, async (req, res) => {
+  const { imagen, numero } = req.body || {};
+  if (!/^data:image\/(jpeg|png);base64,/.test(String(imagen || ''))) return res.status(400).json({ error: 'Imagen inválida' });
+  try {
+    const personal = require('../whatsapp/numeroPersonal');
+    if (!personal.conectado()) return res.status(400).json({ error: 'Tu número personal no está conectado. Vincúlalo en WhatsApp → Número personal.' });
+    const v = (await pool.query(`SELECT nombre, telefono FROM users WHERE id = $1`, [req.params.vendedorId])).rows[0];
+    if (!v) return res.status(404).json({ error: 'Vendedor no encontrado' });
+    let n = String(v.telefono || '').replace(/\D/g, '');
+    if (n.startsWith('0')) n = '58' + n.slice(1);
+    if (n.startsWith('580')) n = '58' + n.slice(3);
+    if (n.length < 10) return res.status(400).json({ error: `${v.nombre} no tiene un teléfono válido` });
+    const url = await subirSiEsBase64(imagen, { folder: CARPETAS.numerosVendedor });
+    personal.enviarImagen(`${n}@s.whatsapp.net`, url, undefined, 'ticket')
+      .catch((e) => console.error(`❌ [Tickets WA] ${v.nombre} #${numero}:`, e.message));
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Error enviar-ticket-wa:', err);
+    res.status(500).json({ error: 'No se pudo enviar el ticket' });
+  }
+});
+
 // ── POST /api/rifas/:id/boleteria-vendedores/:vendedorId ───
 router.post('/:id/boleteria-vendedores/:vendedorId', authMiddleware, soloDueno, async (req, res) => {
   const { numeros, serie } = req.body;

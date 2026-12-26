@@ -30,6 +30,7 @@ const chats        = require('../services/waChats');
 const bot          = require('./bot');
 const envios       = require('./envios');
 const clientes     = require('../services/clientes');
+const videos       = require('../services/videos');
 const grupo        = require('./grupo');
 const ia           = require('./ia');
 const sesionDB     = require('./sesionDB');
@@ -486,7 +487,7 @@ async function enviar(jid, contenido, opts = {}) {
   try {
     await enqueue(() => {
       assertConnected();
-      return sock.sendMessage(jid, contenido, { messageId: waId });
+      return sock.sendMessage(jid, contenido, { messageId: waId, ...(opts.mediaCache ? { mediaCache: opts.mediaCache } : {}) });
     }, opts.prioridad || (opts.autor === 'humano' ? 'humano' : 'bot'));
     await chats.actualizarEstadoMensaje(waId, 'enviado');
   } catch (err) {
@@ -539,6 +540,13 @@ async function marcarChatLeido(jid) {
   await leer(jid, keys).catch(() => {});
 }
 
+// video: la dirección de un video subido al panel (services/videos)
+const cacheVideos = videos.crearCache();
+async function enviarVideo(jid, url, caption = '', opts = {}) {
+  const contenido = await videos.paraWhatsApp(url);
+  return enviar(jid, { ...contenido, caption }, { ...opts, tipo: 'video', texto: caption || null, mediaUrl: url, mediaMime: 'video/mp4', mediaCache: cacheVideos });
+}
+
 bot.init({ enviarTexto, enviarImagen, escribiendo, leer, existeEnWhatsApp, conectado: () => !!sock && connectionStatus === 'open' });
 
 // ¿El número tiene WhatsApp? (true/false; null si no se pudo saber)
@@ -548,7 +556,7 @@ async function existeEnWhatsApp(jid) {
   return !!r?.exists;
 }
 
-envios.init({ enviarImagen, enviarTexto, escribiendo, existeEnWhatsApp, toJID, conectado: () => !!sock && connectionStatus === 'open' });
+envios.init({ enviarImagen, enviarVideo, enviarTexto, escribiendo, existeEnWhatsApp, toJID, conectado: () => !!sock && connectionStatus === 'open' });
 
 // ── Grupo del negocio ──────────────────────────────────────
 // Pasa por la misma cola anti-bloqueo, pero no se guarda en Chats.

@@ -6,12 +6,16 @@
 //  valida y se elige: lo usan rifaOpciones
 //  (al guardar) y whatsapp/recordatoriosVendedores (al enviar).
 // ============================================================
+const videos = require('./videos');
+
 const MOMENTOS = ['fecha', 'dia', 'manana', 'hoy'];
 // Si falta la imagen del momento que toca, se usa la primera que haya en este orden
 const FALLBACK_IMG = ['dia', 'fecha', 'manana', 'hoy'];
 const DEMAS = '*';   // "todas las demás ciudades"
 
+// Una imagen (Cloudinary) o un video (disco del servidor): en cada momento va cualquiera de los dos
 const esPropia = (url) => {
+  if (videos.esPropio(url)) return true;
   try { const u = new URL(String(url)); return u.protocol === 'https:' && u.hostname === 'res.cloudinary.com'; } catch { return false; }
 };
 

@@ -21,6 +21,7 @@ const fs = require('fs');
 const pino = require('pino');
 const pool = require('../config/db');
 const { crear } = require('./sesionDB');
+const videos = require('../services/videos');
 const { NUMERO, VISIBLE, TERMINOS, AVISO } = require('../config/numeroPersonal');
 
 const DIR = process.env.WA_PERSONAL_SESSION_PATH || path.join(__dirname, 'sessions_personal');
@@ -323,6 +324,13 @@ const enviarImagen = (jid, url, caption, tipo = 'recordatorio') => encolar(jid, 
   return sock.sendMessage(jid, { image: { url }, caption });
 });
 
+const cacheVideos = videos.crearCache();
+const enviarVideo = (jid, url, caption, tipo = 'recordatorio') => encolar(jid, tipo, async () => {
+  const contenido = await videos.paraWhatsApp(url);
+  await escribiendo(jid);
+  return sock.sendMessage(jid, { ...contenido, caption }, { mediaCache: cacheVideos });
+});
+
 async function enviarPrueba(telefono) {
   let n = String(telefono || '').replace(/\D/g, '');
   if (n.startsWith('0')) n = '58' + n.slice(1);
@@ -366,5 +374,5 @@ async function arrancar() {
 
 module.exports = {
   arrancar, desvincularPorPlan, panel, pedirCodigo, desvincular, ponerPrincipal, enviarPrueba,
-  enviarTexto, enviarImagen, conectado, esPrincipal, listoParaRecordatorios, NUMERO,
+  enviarTexto, enviarImagen, enviarVideo, conectado, esPrincipal, listoParaRecordatorios, NUMERO,
 };

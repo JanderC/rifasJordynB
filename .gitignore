@@ -6,3 +6,6 @@ whatsapp/sessions_personal/
 # Claves: nunca al repositorio (se configuran en Railway)
 .env
 .env.*
+
+# Videos subidos en local (en Railway van al volumen)
+uploads/videos/

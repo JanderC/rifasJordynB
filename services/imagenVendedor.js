@@ -5,6 +5,7 @@
 //  arriba y sus números en cuadritos.
 // ============================================================
 const sharp = require('sharp');
+const videos = require('./videos');
 const { TITULO, DIGITOS } = require('./glifos');
 
 const ANCHO    = 1080;
@@ -36,6 +37,7 @@ function numeroSvg(numero, cx, cy, fuente) {
 
 async function traerFoto(url) {
   if (!url) return null;
+  if (videos.esVideo(url)) return videos.portada(url);   // si la publicidad es un video, su portada
   try {
     const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
     if (!r.ok) return null;

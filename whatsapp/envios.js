@@ -17,7 +17,9 @@ const pool = require('../config/db');
 const bus  = require('../services/waBus');
 const { obtenerConfig } = require('./botConfig');
 
-let t = null;   // transporte: { enviarImagen, enviarTexto, escribiendo, conectado, existeEnWhatsApp, toJID }
+const videos = require('../services/videos');
+
+let t = null;   // transporte: { enviarImagen, enviarVideo, enviarTexto, escribiendo, conectado, existeEnWhatsApp, toJID }
 function init(transporte) { t = transporte; }
 const personal = require('./numeroPersonal');
 const plan = require('../services/plan');
@@ -30,6 +32,7 @@ function salida(envio) {
     return {
       escribiendo: async () => {},   // el personal ya hace "escribiendo…" antes de cada mensaje
       enviarImagen: (jid, url, caption) => personal.enviarImagen(jid, url, caption, 'envio'),
+      enviarVideo: (jid, url, caption) => personal.enviarVideo(jid, url, caption, 'envio'),
       enviarTexto: (jid, texto) => personal.enviarTexto(jid, texto, 'envio'),
     };
   }
@@ -351,12 +354,13 @@ async function enviar(envio, ab) {
     if (imgs.length) {
       try {
         for (let i = 0; i < imgs.length; i++) {
-          await t.enviarImagen(envio.jid, imgs[i], textoTicket(envio, i, imgs.length, textos), { autor: 'sistema', prioridad: envio.frio ? 'bot' : 'humano' });
+          const mandar = videos.esVideo(imgs[i]) ? t.enviarVideo : t.enviarImagen;
+          await mandar(envio.jid, imgs[i], textoTicket(envio, i, imgs.length, textos), { autor: 'sistema', prioridad: envio.frio ? 'bot' : 'humano' });
           if (i < imgs.length - 1) await sleep(azar(1200, 2800));
         }
       } catch (e) {
         // La imagen no se pudo descargar (p. ej. Cloudinary caído): el mensaje a vendedores sale solo con el texto
-        if (!(envio.tipo === 'numeros_vendedor' && envio.nota && /fetch stream|Failed to fetch|40[13]|disabled|ECONN|ETIMEDOUT/i.test(e.message))) throw e;
+        if (!(envio.tipo === 'numeros_vendedor' && envio.nota && /video ya no está|fetch stream|Failed to fetch|40[13]|disabled|ECONN|ETIMEDOUT/i.test(e.message))) throw e;
         console.error(`⚠️ [Envíos] Sin imagen para ${envio.nombre || envio.jid} (${e.message.slice(0, 80)}): sale solo el texto`);
         await t.enviarTexto(envio.jid, envio.nota, { autor: 'sistema' });
         notaEnviada = true;

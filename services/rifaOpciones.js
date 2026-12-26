@@ -123,10 +123,11 @@ async function guardar(db, rifaId, body = {}) {
   if (body.imagenes !== undefined) {
     // Solo fotos ya subidas a Cloudinary o videos de este servidor (el panel los sube uno por uno); máximo 10
     const nuevas = (Array.isArray(body.imagenes) ? body.imagenes : []).filter((u) => /^https:\/\/res\.cloudinary\.com\//.test(String(u || '')) || videos.esPropio(u)).slice(0, 10);
-    const antes = (await db.query(`SELECT COALESCE(imagenes, '[]'::jsonb) AS imagenes FROM rifas WHERE id = $1`, [rifaId])).rows[0]?.imagenes || [];
+    const { imagenes: antes = [], imagen_url: principal } = (await db.query(`SELECT COALESCE(imagenes, '[]'::jsonb) AS imagenes, imagen_url FROM rifas WHERE id = $1`, [rifaId])).rows[0] || {};
     poner('imagenes', JSON.stringify(nuevas));
-    // Las que se quitaron se borran de Cloudinary (sin esperar: no debe frenar el guardado)
-    antes.filter((u) => !nuevas.includes(u)).forEach((u) => { const id = extraerPublicId(u); if (id) eliminarImagen(id); });
+    // Las que se quitaron se borran de Cloudinary (sin esperar: no debe frenar el guardado),
+    // menos la que pasó a ser la principal
+    antes.filter((u) => !nuevas.includes(u) && u !== principal).forEach((u) => { const id = extraerPublicId(u); if (id) eliminarImagen(id); });
   }
   if (body.premio_segundo !== undefined) poner('premio_segundo', String(body.premio_segundo ?? '').trim().slice(0, 160) || null);
   if (body.premio_tercero !== undefined) poner('premio_tercero', String(body.premio_tercero ?? '').trim().slice(0, 160) || null);

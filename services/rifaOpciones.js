@@ -10,6 +10,7 @@
 // ============================================================
 const pool = require('../config/db');
 const vendedoresRifa = require('./vendedoresRifa');
+const videos = require('./videos');
 const { eliminarImagen, extraerPublicId } = require('../config/cloudinary');
 
 const esquemaListo = (async () => {
@@ -120,8 +121,8 @@ async function guardar(db, rifaId, body = {}) {
   if (body.moneda === 'COP' || body.moneda === 'USD') poner('moneda', body.moneda);
   if (body.premios_extra !== undefined) poner('premios_extra', JSON.stringify(limpiarPremios(body.premios_extra)));
   if (body.imagenes !== undefined) {
-    // Solo URLs ya subidas a Cloudinary (el panel las sube una por una); máximo 10
-    const nuevas = (Array.isArray(body.imagenes) ? body.imagenes : []).filter((u) => /^https:\/\/res\.cloudinary\.com\//.test(String(u || ''))).slice(0, 10);
+    // Solo fotos ya subidas a Cloudinary o videos de este servidor (el panel los sube uno por uno); máximo 10
+    const nuevas = (Array.isArray(body.imagenes) ? body.imagenes : []).filter((u) => /^https:\/\/res\.cloudinary\.com\//.test(String(u || '')) || videos.esPropio(u)).slice(0, 10);
     const antes = (await db.query(`SELECT COALESCE(imagenes, '[]'::jsonb) AS imagenes FROM rifas WHERE id = $1`, [rifaId])).rows[0]?.imagenes || [];
     poner('imagenes', JSON.stringify(nuevas));
     // Las que se quitaron se borran de Cloudinary (sin esperar: no debe frenar el guardado)

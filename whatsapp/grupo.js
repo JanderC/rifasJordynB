@@ -225,7 +225,7 @@ async function revisarProgramados() {
         `🏆 Premio: ${rifa.premio}\n` +
         (rifa.premio_segundo ? `🥈 2.º premio: ${rifa.premio_segundo}\n` : '') +
         (rifa.premio_tercero ? `🥉 3.er premio: ${rifa.premio_tercero}\n` : '') +
-        (opcionesRifa.especialesVigentes(rifa).length ? `🎁 Premios especiales: ${opcionesRifa.especialesVigentes(rifa).map((p) => p.nombre).join(' · ')}\n` : '') +
+        (opcionesRifa.especialesVigentes(rifa).length ? `🎁 Premios especiales: ${opcionesRifa.especialesVigentes(rifa).map((p) => p.nombre + (opcionesRifa.diaEspecial(p) ? ` (juega el ${opcionesRifa.diaEspecial(p)})` : '')).join(' · ')}\n` : '') +
         `💰 ${fmtMonto(rifa.precio, cfg, rifa.moneda)} por número${ofertas.length ? `\n🔥 Ofertas: ${ofertas.join(' · ')}` : ''}\n` +
         (rifa.fecha_sorteo ? `📅 Sorteo: ${fmtFecha(rifa.fecha_sorteo)}${fmtHora(rifa.hora_sorteo) ? ` a las ${fmtHora(rifa.hora_sorteo)}` : ''}\n` : '') +
         `\nAparta tu número 👇\n${comoComprar(cfg)}`;

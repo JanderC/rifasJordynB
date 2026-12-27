@@ -3,7 +3,7 @@
 //   • publicada: si sale en la página del cliente (y la ofrece el bot)
 //   • premio_segundo / premio_tercero: 2.º y 3.er premio de la rifa (texto, opcionales)
 //   • premios_extra: PREMIOS ESPECIALES de la rifa, cada uno con su requisito para
-//     participar y su fecha tope: [{ nombre, detalle, requisito, fecha_tope }]
+//     participar y su propia fecha de sorteo (juega ese día, una sola vez): [{ nombre, detalle, requisito, fecha_sorteo }]
 //   • pago_diferido: el cliente puede APARTAR sin pagar y pagar después,
 //     hasta `diferido_limite_horas` antes del sorteo. Si no paga, el número
 //     se libera. El bot le va recordando por WhatsApp.
@@ -90,13 +90,16 @@ function limpiarProgramados(lista) {
   return [...new Set(ms)].sort((a, b) => a - b).slice(0, 12).map((t) => new Date(t).toISOString());
 }
 
+// Día en que se sortea un premio especial (los guardados antes lo traen como fecha_tope)
+const fechaEspecial = (p) => [p?.fecha_sorteo, p?.fecha_tope].map(String).find((f) => /^\d{4}-\d{2}-\d{2}$/.test(f)) || null;
+
 function limpiarPremios(lista) {
   return (Array.isArray(lista) ? lista : [])
     .map((p) => ({
       nombre: String(p?.nombre ?? '').trim().slice(0, 120),
       detalle: String(p?.detalle ?? '').trim().slice(0, 200),
       requisito: String(p?.requisito ?? '').trim().slice(0, 200),             // qué hay que hacer para participar
-      fecha_tope: /^\d{4}-\d{2}-\d{2}$/.test(String(p?.fecha_tope || '')) ? p.fecha_tope : null,   // hasta cuándo se participa
+      fecha_sorteo: fechaEspecial(p),                                          // qué día se sortea
     }))
     .filter((p) => p.nombre)
     .slice(0, 12);
@@ -150,14 +153,19 @@ async function guardar(db, rifaId, body = {}) {
   return r.rows[0] || null;
 }
 
-// Premios especiales que siguen vigentes (sin fecha tope o con la fecha todavía por llegar, hora de Venezuela)
+// Premios especiales que todavía no se han sorteado (sin fecha, o que juegan hoy o después, hora de Venezuela)
 function especialesVigentes(rifa) {
   const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
-  return (Array.isArray(rifa?.premios_extra) ? rifa.premios_extra : []).filter((p) => p?.nombre && (!p.fecha_tope || p.fecha_tope >= hoy));
+  return (Array.isArray(rifa?.premios_extra) ? rifa.premios_extra : []).filter((p) => p?.nombre && (!fechaEspecial(p) || fechaEspecial(p) >= hoy));
 }
-// "Moto Bera (participa con abonos de 10$, hasta el 2026-10-20)"
+// "domingo 27 de diciembre"
+function diaEspecial(p) {
+  const f = fechaEspecial(p);
+  return f ? new Date(`${f}T12:00:00-04:00`).toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Caracas' }).replace(',', '') : '';
+}
+// "Moto Bera (requisito: participa con abonos de 10$; se sortea el domingo 27 de diciembre)"
 function describirEspecial(p) {
-  const extra = [p.detalle, p.requisito ? `requisito: ${p.requisito}` : null, p.fecha_tope ? `hasta el ${p.fecha_tope}` : null].filter(Boolean).join('; ');
+  const extra = [p.detalle, p.requisito ? `requisito: ${p.requisito}` : null, diaEspecial(p) ? `se sortea el ${diaEspecial(p)}` : null].filter(Boolean).join('; ');
   return extra ? `${p.nombre} (${extra})` : p.nombre;
 }
 
@@ -194,4 +202,4 @@ function fmtLimite(d) {
   return `${dia} a las ${hora}`;
 }
 
-module.exports = { esquemaListo, COLUMNAS, guardar, limpiarPremios, especialesVigentes, describirEspecial, momentoSorteo, limiteDePago, puedeApartarse, fmtLimite };
+module.exports = { esquemaListo, COLUMNAS, guardar, limpiarPremios, especialesVigentes, describirEspecial, diaEspecial, momentoSorteo, limiteDePago, puedeApartarse, fmtLimite };

@@ -121,7 +121,7 @@ async function rechazar(id, nota = null) {
 async function listar({ estado = null } = {}) {
   await opciones.esquemaListo;
   const r = await pool.query(
-    `SELECT a.*, ri.nombre AS rifa_nombre, ri.precio
+    `SELECT a.*, ri.nombre AS rifa_nombre, ri.precio, ri.moneda
        FROM reserva_abonos a JOIN rifas ri ON ri.id = a.rifa_id
       WHERE ($1::text IS NULL OR a.estado = $1)
       ORDER BY (a.estado = 'pendiente') DESC, a.created_at DESC LIMIT 200`, [estado]);

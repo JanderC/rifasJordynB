@@ -276,7 +276,7 @@ async function enviarCuentas(jid, chat, metodos, cfg) {
   const ec = chat.estado_compra;
   const efectos = {};
   let monto = null;
-  // Las rifas en dólares no se cobran por las cuentas en pesos
+  // Solo cuentas activas
   metodos = metodos.filter((m) => metodosPago.admiteMetodo(m, ec.moneda));
   if (!metodos.length) metodos = metodosPago.metodosDeRifa(ec.moneda);
   for (const m of metodos) monto = await prepararPago(m, ec, efectos);
@@ -616,7 +616,7 @@ function crearEjecutor(jid, chat, cfg, efectos, { prueba = false } = {}) {
           const tasasHoy = await metodosPago.obtenerTasas();
           return {
             rifas: rifas.map((r) => ({
-              rifa_id: r.id, nombre: r.nombre, premio: r.premio, precio_por_numero: fmtMonto(r.precio, cfg, r.moneda) + (r.moneda === 'USD' && tasasHoy.bsdUsd ? ` (hoy ${metodosPago.montoEnMetodo(Number(r.precio), Object.keys(metodosPago.METODOS_PAGO).find((m) => metodosPago.METODOS_PAGO[m].moneda === 'VES'), tasasHoy, 'USD').texto})` : ''),
+              rifa_id: r.id, nombre: r.nombre, premio: r.premio, precio_por_numero: fmtMonto(r.precio, cfg, r.moneda) + (r.moneda === 'USD' ? ` (hoy ${metodosPago.equivalenteDeDolares(Number(r.precio), tasasHoy)})` : ''),
               ofertas: (r.ofertas || []).map((o) => `${o.cantidad} números por ${fmtMonto(o.precio_total, cfg, r.moneda)}`),
               sorteo: [r.fecha_sorteo, r.hora_sorteo?.slice(0, 5)].filter(Boolean).join(' ') || 'por anunciar',
               loteria: r.loteria_ref || null,
@@ -670,7 +670,7 @@ function crearEjecutor(jid, chat, cfg, efectos, { prueba = false } = {}) {
           if (metodo && metodosPago.METODOS_PAGO[metodo].presencial) {
             return { error: 'El pago en efectivo lo coordina una persona.', instruccion: 'Usa pasar_a_humano con motivo "Quiere pagar en efectivo".' };
           }
-          if (metodo && !metodosPago.admiteMetodo(metodo, rifa.moneda)) return { error: `Esta rifa está en dólares: se paga solo por ${metodosPago.metodosDeRifa(rifa.moneda).join(', ')}.` };
+          if (metodo && !metodosPago.admiteMetodo(metodo, rifa.moneda)) return { error: `Ese método de pago no está disponible. Se paga por ${metodosPago.metodosDeRifa(rifa.moneda).join(', ')}.` };
           const tit = metodo ? titularDelPago(metodo, args, chat.estado_compra) : { pagador: null };
           if (tit.error) return tit;
 
@@ -774,7 +774,7 @@ function crearEjecutor(jid, chat, cfg, efectos, { prueba = false } = {}) {
           if (!enLinea.length) {
             return { error: 'El pago en efectivo lo coordina una persona.', instruccion: 'Usa pasar_a_humano con motivo "Quiere pagar en efectivo".' };
           }
-          if (enLinea.some((m) => !metodosPago.admiteMetodo(m, ec.moneda))) return { error: `Esta rifa está en dólares: se paga solo por ${metodosPago.metodosDeRifa(ec.moneda).join(', ')}.` };
+          if (enLinea.some((m) => !metodosPago.admiteMetodo(m, ec.moneda))) return { error: `Ese método de pago no está disponible. Se paga por ${metodosPago.metodosDeRifa(ec.moneda).join(', ')}.` };
           const tit = titularDelPago(enLinea[0], args, ec);
           // Elegir método sin hablar de abonar = paga todo lo que falta
           const base = { ...ec, abono_monto: null, pagador: tit.pagador };
@@ -824,7 +824,7 @@ function crearEjecutor(jid, chat, cfg, efectos, { prueba = false } = {}) {
           if (metodo && metodosPago.METODOS_PAGO[metodo]?.presencial) {
             return { error: 'El pago en efectivo lo coordina una persona.', instruccion: 'Usa pasar_a_humano con motivo "Quiere abonar en efectivo".' };
           }
-          if (metodo && !metodosPago.admiteMetodo(metodo, ec.moneda)) return { error: `Esta rifa está en dólares: se paga solo por ${metodosPago.metodosDeRifa(ec.moneda).join(', ')}.` };
+          if (metodo && !metodosPago.admiteMetodo(metodo, ec.moneda)) return { error: `Ese método de pago no está disponible. Se paga por ${metodosPago.metodosDeRifa(ec.moneda).join(', ')}.` };
           const tit = metodo ? titularDelPago(metodo, args, ec) : { pagador: ec.pagador || null };
           const nuevo = { ...ec, abono_monto: monto, metodo: metodo || null, pagador: tit.pagador };
           if (metodo) nuevo.monto = await prepararPago(metodo, nuevo, efectos);
@@ -932,7 +932,7 @@ function construirSistema(cfg, chat, notaDueno = null, compras = null) {
   const nombreCliente = chat.nombre_guardado || chat.nombre;
   return `${cfg.personalidad}
 
-Trabajas para "${cfg.nombre_negocio}". Los precios de los números están en ${cfg.moneda || 'pesos'}, salvo las rifas que tus herramientas muestren en dólares: esas están ancladas al dólar, se pagan solo en bolívares o dólares y los Bs cambian cada día con la tasa. Di cada precio tal como viene en la herramienta, sin convertirlo tú; el premio dilo tal como viene.${cfg.nombre_asistente ? ` Te llamas ${cfg.nombre_asistente}.` : ''}
+Trabajas para "${cfg.nombre_negocio}". Los precios de los números están en ${cfg.moneda || 'pesos'}, salvo las rifas que tus herramientas muestren en dólares: esas están ancladas al dólar, se pueden pagar en dólares, bolívares o pesos colombianos por cualquiera de las cuentas, y los Bs y los pesos cambian con la tasa del día (el sistema envía el monto exacto con cada cuenta). Di cada precio tal como viene en la herramienta, sin convertirlo tú; el premio dilo tal como viene.${cfg.nombre_asistente ? ` Te llamas ${cfg.nombre_asistente}.` : ''}
 
 CÓMO VENDER
 - Cuando el cliente pregunte por rifas o números, consulta con tus herramientas antes de responder. Si hay una sola rifa en venta, asume esa sin preguntar.

@@ -8,7 +8,8 @@
 //  Montos: los precios de las rifas están en pesos (COP) o en dólares
 //  (rifas ancladas al dólar, moneda = 'USD'); Pago Móvil se cobra en Bs
 //  y Zelle en USD con las tasas de config_tasas. Las rifas en dólares se
-//  pagan solo en bolívares o dólares, a la tasa del día.
+//  pagan por cualquier cuenta: en pesos se cobra dólares × COP_POR_USD (la
+//  misma tasa de Zelle, al revés) y en Bs dólares × BSD_POR_USD.
 // ============================================================
 const pool = require('../config/db');
 
@@ -163,12 +164,15 @@ function montoEnMetodo(total, metodo, tasas, monedaRifa = 'COP') {
   };
 }
 
-// Las rifas en dólares no se cobran por las cuentas en pesos (el efectivo lo coordina una persona)
-const admiteMetodo = (metodo, monedaRifa) => {
-  const m = METODOS_PAGO[metodo];
-  return !!m && (monedaRifa !== 'USD' || m.moneda !== 'COP' || !!m.presencial);
-};
-const metodosDeRifa = (monedaRifa) => Object.keys(METODOS_PAGO).filter((m) => !METODOS_PAGO[m].presencial && admiteMetodo(m, monedaRifa));
+// Todas las rifas, en pesos o en dólares, se cobran por cualquier cuenta activa: el monto se convierte solo
+const admiteMetodo = (metodo) => !!METODOS_PAGO[metodo];
+const metodosDeRifa = () => Object.keys(METODOS_PAGO).filter((m) => !METODOS_PAGO[m].presencial);
+
+// Lo que vale hoy un precio en dólares: "Bs. 55.899,50 · 154.000 pesos"
+const equivalenteDeDolares = (usd, tasas) => [
+  tasas.bsdUsd ? `Bs. ${(usd * tasas.bsdUsd).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null,
+  `${Math.round(usd * tasas.copUsd).toLocaleString('es-CO')} pesos`,
+].filter(Boolean).join(' · ');
 
 // Un monto de una rifa con su moneda, en palabras
 const fmtEnMoneda = (n, monedaRifa, nombrePesos = 'pesos') => (monedaRifa === 'USD'
@@ -218,4 +222,4 @@ function mensajeDePago(metodo, monto, { numeros, rifa }) {
     '📸 Cuando pagues, envíame la captura del comprobante por aquí.';
 }
 
-module.exports = { METODOS_PAGO, MONEDAS, tablaLista, recargar, metodosActivos, obtenerTasas, montoEnMetodo, normalizarMetodo, mensajeDePago, pideTitular, admiteMetodo, metodosDeRifa, fmtEnMoneda, ventaEnPesos };
+module.exports = { METODOS_PAGO, MONEDAS, tablaLista, recargar, metodosActivos, obtenerTasas, montoEnMetodo, normalizarMetodo, mensajeDePago, pideTitular, admiteMetodo, metodosDeRifa, equivalenteDeDolares, fmtEnMoneda, ventaEnPesos };

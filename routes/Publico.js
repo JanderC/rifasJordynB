@@ -15,7 +15,17 @@ const {
   crearReservasTx, aprobarReservasTx, rechazarReservasTx,
   avisarAprobadas, avisarRechazadas,
 } = require('../services/reservas');
-const { metodosActivos, obtenerTasas, pideTitular, fmtEnMoneda, admiteMetodo, metodosDeRifa } = require('../services/metodosPago');
+const { metodosActivos, obtenerTasas, pideTitular, fmtEnMoneda, montoEnMetodo, admiteMetodo, metodosDeRifa } = require('../services/metodosPago');
+
+// Lo que debe decir el comprobante. En una rifa en dólares pagada por una cuenta en pesos o
+// bolívares: el monto convertido y, al lado, los dólares ("154.000 pesos (50 dólares)")
+async function montoEsperado(monto, metodo, moneda) {
+  const base = fmtEnMoneda(monto, moneda);
+  if (moneda !== 'USD' || !metodo) return base;
+  const m = montoEnMetodo(Number(monto), metodo, await obtenerTasas(), moneda);
+  return m.moneda === 'USD' ? base : `${m.texto} (${base})`;
+}
+
 const opciones = require('../services/rifaOpciones');
 const reservasSvc = require('../services/reservas');
 const abonos = require('../services/abonos');
@@ -424,8 +434,8 @@ async function apartarSinPago(req, res, numeros) {
   try {
     const rifa = await reservasSvc.infoRifa(pool, rifa_id);
     if (!rifa) return res.status(404).json({ error: 'Rifa no encontrada' });
-    if (metodo_pago && !admiteMetodo(metodo_pago, rifa.moneda))
-      return res.status(400).json({ error: `Esta rifa está en dólares: se paga solo por ${metodosDeRifa(rifa.moneda).join(', ')}` });
+    if (metodo_pago && !admiteMetodo(metodo_pago))
+      return res.status(400).json({ error: `Ese método de pago no está disponible. Puedes pagar por ${metodosDeRifa().join(', ')}` });
     if (!opciones.puedeApartarse(rifa))
       return res.status(403).json({ error: 'Esta rifa ya no permite apartar sin pagar. Puedes comprar enviando tu comprobante.', sin_apartado: true });
     const limite = opciones.limiteDePago(rifa);
@@ -528,7 +538,8 @@ router.post('/apartados/pagar', async (req, res) => {
     if (monto < grupo.total || grupo.abonado > 0 || grupo.por_confirmar > 0) {
       const a = await abonos.crear(pool, {
         g: grupo, monto, metodo: metodo_pago || null, comprobanteUrl: url, origen: 'web', pagador,
-        datos: { metodo: metodo_pago || null, monto_declarado: monto, total: grupo.total, abonado_antes: grupo.abonado },
+        datos: { metodo: metodo_pago || null, monto_declarado: monto, total: grupo.total, abonado_antes: grupo.abonado,
+          ...(grupo.rifa.moneda === 'USD' ? { monto_esperado: await montoEsperado(monto, metodo_pago, 'USD') } : {}) },
       });
       confirmado = true;
       const restante = Math.max(falta - monto, 0);
@@ -543,7 +554,7 @@ router.post('/apartados/pagar', async (req, res) => {
     await client.query('BEGIN');
     const filas = await reservasSvc.confirmarApartadoTx(client, grupo.ids, {
       comprobanteUrl: url, metodo_pago: metodo_pago || null, comprobante_nombre: 'comprobante-web', pagador,
-      comprobante_datos: { metodo: metodo_pago || null, monto_esperado: fmtEnMoneda(grupo.total, grupo.rifa.moneda) },
+      comprobante_datos: { metodo: metodo_pago || null, monto_esperado: await montoEsperado(grupo.total, metodo_pago, grupo.rifa.moneda) },
     });
     if (!filas.length) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Esos números ya no están apartados.' }); }
     await client.query('COMMIT');

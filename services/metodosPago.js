@@ -8,8 +8,8 @@
 //  Montos: los precios de las rifas están en pesos (COP) o en dólares
 //  (rifas ancladas al dólar, moneda = 'USD'); Pago Móvil se cobra en Bs
 //  y Zelle en USD con las tasas de config_tasas. Las rifas en dólares se
-//  pagan por cualquier cuenta: en pesos se cobra dólares × COP_POR_USD (la
-//  misma tasa de Zelle, al revés) y en Bs dólares × BSD_POR_USD.
+//  pagan por cualquier cuenta: en pesos se cobra dólares × COP_POR_USD_BS (el
+//  dólar oficial de Colombia, NO la de Zelle) y en Bs dólares × BSD_POR_USD.
 // ============================================================
 const pool = require('../config/db');
 
@@ -136,7 +136,8 @@ async function obtenerTasas() {
   const r = await pool.query(`SELECT clave, valor FROM config_tasas WHERE clave IN ('COP_POR_USD','BSD_POR_USD','COP_POR_USD_BS','TASA_BS_MENSAJE')`);
   const t = Object.fromEntries(r.rows.map((x) => [x.clave, parseFloat(x.valor)]));
   const copUsd = t.COP_POR_USD || 4200;
-  // copUsd: solo para Zelle (pesos → dólares). copUsdBs: solo para pasar los pesos a bolívares.
+  // copUsd: solo para Zelle (pesos → dólares). copUsdBs: el dólar oficial de Colombia, para pasar los
+  // pesos a bolívares y para cobrar en pesos las rifas en dólares.
   // Van separadas: cambiar la de Zelle no mueve lo que se cobra por Pago Móvil.
   // tasaBsMensaje: pesos por 1 bolívar que pone el dueño a mano para el mensaje a vendedores (0 = la automática)
   return { copUsd, copUsdBs: t.COP_POR_USD_BS || copUsd, bsdUsd: t.BSD_POR_USD || 0, tasaBsMensaje: t.TASA_BS_MENSAJE || 0 };
@@ -148,7 +149,7 @@ function montoEnMetodo(total, metodo, tasas, monedaRifa = 'COP') {
   const m = METODOS_PAGO[metodo];
   const enDolares = monedaRifa === 'USD';
   const fmtCOP = (n) => `${Math.round(n).toLocaleString('es-CO')} pesos`;
-  const totalCOP = enDolares ? total * tasas.copUsd : total;
+  const totalCOP = enDolares ? total * (tasas.copUsdBs || tasas.copUsd) : total;
   if (!m || m.moneda === 'COP') return { moneda: 'COP', valor: totalCOP, texto: fmtCOP(totalCOP) };
   const usd = enDolares ? total : total / tasas.copUsd;
   if (m.moneda === 'USD') return { moneda: 'USD', valor: +usd.toFixed(2), texto: `$${usd.toFixed(2)} USD` };
@@ -168,10 +169,10 @@ function montoEnMetodo(total, metodo, tasas, monedaRifa = 'COP') {
 const admiteMetodo = (metodo) => !!METODOS_PAGO[metodo];
 const metodosDeRifa = () => Object.keys(METODOS_PAGO).filter((m) => !METODOS_PAGO[m].presencial);
 
-// Lo que vale hoy un precio en dólares: "Bs. 55.899,50 · 154.000 pesos"
+// Lo que vale hoy un precio en dólares: "Bs. 55.899,50 · 169.350 pesos"
 const equivalenteDeDolares = (usd, tasas) => [
   tasas.bsdUsd ? `Bs. ${(usd * tasas.bsdUsd).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null,
-  `${Math.round(usd * tasas.copUsd).toLocaleString('es-CO')} pesos`,
+  `${Math.round(usd * (tasas.copUsdBs || tasas.copUsd)).toLocaleString('es-CO')} pesos`,
 ].filter(Boolean).join(' · ');
 
 // Un monto de una rifa con su moneda, en palabras

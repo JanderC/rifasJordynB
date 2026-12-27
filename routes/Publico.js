@@ -18,7 +18,7 @@ const {
 const { metodosActivos, obtenerTasas, pideTitular, fmtEnMoneda, montoEnMetodo, admiteMetodo, metodosDeRifa } = require('../services/metodosPago');
 
 // Lo que debe decir el comprobante. En una rifa en dólares pagada por una cuenta en pesos o
-// bolívares: el monto convertido y, al lado, los dólares ("154.000 pesos (50 dólares)")
+// bolívares: el monto convertido y, al lado, los dólares ("169.350 pesos (50 dólares)")
 async function montoEsperado(monto, metodo, moneda) {
   const base = fmtEnMoneda(monto, moneda);
   if (moneda !== 'USD' || !metodo) return base;

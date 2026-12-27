@@ -27,6 +27,7 @@ const resultados = require('../services/resultados');
 const herramientasDueno = require('./herramientasDueno');
 const ganadores = require('../services/ganadores');
 const publicaciones = require('../services/publicacionesResultado');
+const videos = require('../services/videos');
 const grupo = require('./grupo');
 const opciones = require('../services/rifaOpciones');
 const recordatorios = require('./recordatorios');
@@ -364,7 +365,7 @@ async function enviarFotos(jid, fotos) {
   for (const f of fotos.slice(0, MAX_FOTOS_TURNO)) {
     await sleep(azar(900, 2000));
     await transporte.escribiendo(jid, azar(900, 1800));
-    await transporte.enviarImagen(jid, f.url, f.caption || '', { autor: 'bot' });
+    await (videos.esVideo(f.url) ? transporte.enviarVideo : transporte.enviarImagen)(jid, f.url, f.caption || '', { autor: 'bot' });
   }
 }
 

@@ -36,6 +36,13 @@ function esPropio(url) {
   return !!m && (!process.env.RAILWAY_PUBLIC_DOMAIN || m[1] === process.env.RAILWAY_PUBLIC_DOMAIN);
 }
 
+// Cuando la principal de una rifa es un video, en rifas.imagen_url queda su portada (.jpg).
+// Esto devuelve el video para enviarlo; si es una foto normal (o el video ya no está), la misma dirección.
+function videoDe(url) {
+  const v = String(url || '').replace(/(\/api\/videos\/[a-f0-9]{32})\.jpg$/, '$1.mp4');
+  return v !== url && esPropio(v) && DIR && fs.existsSync(ruta(idDe(v), 'mp4')) ? v : url;
+}
+
 class ErrorVideo extends Error {}   // mensajes que se le muestran al dueño
 
 function ffmpeg(args, limite = LIMITE_MS) {
@@ -142,4 +149,4 @@ function crearCache(horas = 6) {
   };
 }
 
-module.exports = { DIR, MAX_SUBIDA_MB, esVideo, esPropio, preparar, estado, paraWhatsApp, portada, crearCache };
+module.exports = { DIR, MAX_SUBIDA_MB, esVideo, esPropio, videoDe, preparar, estado, paraWhatsApp, portada, crearCache };

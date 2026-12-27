@@ -547,7 +547,7 @@ async function enviarVideo(jid, url, caption = '', opts = {}) {
   return enviar(jid, { ...contenido, caption }, { ...opts, tipo: 'video', texto: caption || null, mediaUrl: url, mediaMime: 'video/mp4', mediaCache: cacheVideos });
 }
 
-bot.init({ enviarTexto, enviarImagen, escribiendo, leer, existeEnWhatsApp, conectado: () => !!sock && connectionStatus === 'open' });
+bot.init({ enviarTexto, enviarImagen, enviarVideo, escribiendo, leer, existeEnWhatsApp, conectado: () => !!sock && connectionStatus === 'open' });
 
 // ¿El número tiene WhatsApp? (true/false; null si no se pudo saber)
 async function existeEnWhatsApp(jid) {

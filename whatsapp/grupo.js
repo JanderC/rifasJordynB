@@ -21,6 +21,7 @@ const resultados = require('../services/resultados');
 const ganadores = require('../services/ganadores');
 const sitio = require('../services/sitio');
 const opcionesRifa = require('../services/rifaOpciones');
+const videos = require('../services/videos');
 const { obtenerConfig, guardarConfig } = require('./botConfig');
 
 let t = null;     // transporte: lo inyecta whatsappService
@@ -117,7 +118,10 @@ async function publicar({ clave = null, tipo, texto, imagen = null, obligatorio 
   if (!ins.rows[0]) return null;   // ese aviso ya salió
   const id = ins.rows[0].id;
   try {
-    await t.enviarAGrupo(jid, imagen ? { image: typeof imagen === 'string' ? { url: imagen } : imagen, caption: texto || '' } : { text: texto });
+    const media = !imagen ? null
+      : typeof imagen !== 'string' ? { image: imagen }
+      : videos.esVideo(imagen) ? await videos.paraWhatsApp(imagen) : { image: { url: imagen } };
+    await t.enviarAGrupo(jid, media ? { ...media, caption: texto || '' } : { text: texto });
     const r = await pool.query(`UPDATE wa_grupo_envios SET estado = 'enviado' WHERE id = $1 RETURNING *`, [id]);
     return r.rows[0];
   } catch (e) {
@@ -225,7 +229,7 @@ async function revisarProgramados() {
         `💰 ${fmtMonto(rifa.precio, cfg, rifa.moneda)} por número${ofertas.length ? `\n🔥 Ofertas: ${ofertas.join(' · ')}` : ''}\n` +
         (rifa.fecha_sorteo ? `📅 Sorteo: ${fmtFecha(rifa.fecha_sorteo)}${fmtHora(rifa.hora_sorteo) ? ` a las ${fmtHora(rifa.hora_sorteo)}` : ''}\n` : '') +
         `\nAparta tu número 👇\n${comoComprar(cfg)}`;
-      await publicar({ clave: `nueva:${rifa.id}`, tipo: 'nueva', texto, imagen: /^https?:\/\//.test(imagen_url || '') ? imagen_url : null });
+      await publicar({ clave: `nueva:${rifa.id}`, tipo: 'nueva', texto, imagen: /^https?:\/\//.test(imagen_url || '') ? videos.videoDe(imagen_url) : null });
       await sleep(20000);
     }
   }

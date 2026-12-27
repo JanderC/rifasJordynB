@@ -28,6 +28,7 @@ const opciones = require('../services/rifaOpciones');
 const metodosPago = require('../services/metodosPago');
 const { obtenerConfig } = require('./botConfig');
 const personal = require('./numeroPersonal');
+const videos = require('../services/videos');
 
 let t = null;   // { enviar(jid, texto), enviarImagen(jid, url, texto), conectado() } — lo inyecta bot.js
 function init(transporte) { t = transporte; }
@@ -234,7 +235,7 @@ function mensajeRecordatorio(etapa, g, cfg) {
 function salidaDe(jid, g) {
   if (personal.listoParaRecordatorios()) {
     const pj = jidDe(g.telefono) || (/@s\.whatsapp\.net$/.test(jid) ? jid : null);
-    if (pj) return { via: 'personal', jid: pj, enviar: (j, x) => personal.enviarTexto(j, x), enviarImagen: (j, u, x) => personal.enviarImagen(j, u, x) };
+    if (pj) return { via: 'personal', jid: pj, enviar: (j, x) => personal.enviarTexto(j, x), enviarImagen: (j, u, x) => (videos.esVideo(u) ? personal.enviarVideo : personal.enviarImagen)(j, u, x) };
   }
   return { via: 'negocio', jid, enviar: t.enviar, enviarImagen: t.enviarImagen };
 }
@@ -244,12 +245,13 @@ async function enviarRecordatorio(jid, etapa, g, cfg) {
   const texto = mensajeRecordatorio(etapa, g, cfg);
   const s = salidaDe(jid, g);
   if (cfg.recordatorios_apartado?.con_imagen && s.enviarImagen) {
-    const url = (await pool.query(`SELECT imagen_url FROM rifas WHERE id = $1`, [g.rifa.id])).rows[0]?.imagen_url;
+    // La principal de la rifa: su foto o, si es un video, el video
+    const url = videos.videoDe((await pool.query(`SELECT imagen_url FROM rifas WHERE id = $1`, [g.rifa.id])).rows[0]?.imagen_url);
     if (url && texto.length <= 1000) {
       try { await s.enviarImagen(s.jid, url, texto); return s.via; }
       catch (e) {
         if (/Límite/i.test(e.message)) throw e;
-        console.error(`⚠️ [Recordatorios] No se pudo enviar la foto a ${s.jid}: ${e.message}. Va solo el texto.`);
+        console.error(`⚠️ [Recordatorios] No se pudo enviar la foto o el video a ${s.jid}: ${e.message}. Va solo el texto.`);
       }
     }
   }

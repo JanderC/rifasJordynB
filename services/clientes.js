@@ -20,6 +20,7 @@
 const pool = require('../config/db');
 const envios = require('../whatsapp/envios');
 const plan = require('./plan');
+const videos = require('./videos');
 
 const TAM_DEFECTO = 25;
 const TAM_MAX = 50;
@@ -428,7 +429,7 @@ async function enviarPrueba({ telefono, mensaje = '', imagenUrl = null, rifaId =
   await plan.verificar(1);
   // La prueba sale de una vez: se llena ya, como le llegaría a un cliente llamado Jordyn
   const nota = await renderizar({ texto: armarNota(mensaje, { conBaja }), rifaId, nombre: 'Jordyn' });
-  await envios.encolarPrueba({ destino: soloDigitos(telefono), imagenUrl, nota, rifaId, rifaNombre });
+  await envios.encolarPrueba({ destino: soloDigitos(telefono), imagenUrl: videos.videoDe(imagenUrl), nota, rifaId, rifaNombre });
 }
 
 // Envía la próxima tanda. imagenUrl y rifaNombre: la rifa elegida. mensaje: con {nombre} {rifa}.
@@ -455,11 +456,12 @@ async function enviarTanda({ mensaje = '', imagenUrl = null, rifaId = null, rifa
      WHERE activo AND telefono <> '' AND ciclo_enviado < $1 ${soloCompradores ? 'AND comprador' : ''}
      ORDER BY nombre ASC, id LIMIT $2`, [ciclo, n]);
 
+  const publicidad = videos.videoDe(imagenUrl);   // si la principal de la rifa es un video, va el video
   let enviados = 0;
   for (const c of sel.rows) {
     try {
       const nota = armarNota(texto, { conBaja });
-      await envios.encolarCliente({ nombre: c.nombre, destino: c.telefono, imagenUrl, nota, rifaId, rifaNombre });
+      await envios.encolarCliente({ nombre: c.nombre, destino: c.telefono, imagenUrl: publicidad, nota, rifaId, rifaNombre });
       enviados += 1;
     } catch (e) { console.error(`❌ [Cartera] ${c.nombre || c.telefono}: ${e.message}`); }
   }

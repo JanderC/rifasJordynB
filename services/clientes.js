@@ -354,6 +354,12 @@ async function resumen(tamano = TAM_DEFECTO) {
 // página. Se calcula JUSTO al salir cada mensaje (envios.js), no al encolar, porque
 // la tanda sale a goteo y los números cambian mientras tanto.
 // Rifas de 2-3 cifras: todos los libres. De 4 cifras: 20 al azar + cuántos quedan.
+// Van con un trébol entre número y número, de 5 por fila (con 10 la fila se parte en el celular).
+function conTreboles(numeros) {
+  const filas = [];
+  for (let i = 0; i < numeros.length; i += 5) filas.push(numeros.slice(i, i + 5).join(' 🍀 '));
+  return filas.join('\n');
+}
 async function disponiblesDe(rifaId) {
   if (!rifaId) return { texto: '', total: 0 };
   const reservas = require('./reservas');
@@ -365,15 +371,13 @@ async function disponiblesDe(rifaId) {
     const r = await reservas.numerosLibres(pool, rifa, { cantidad: 20 });
     if (!r.libres.length) return { texto: agotado, total: 0 };
     const resto = r.totalLibres - r.libres.length;
-    return { texto: r.libres.join(' · ') + (resto > 0 ? `\n_…y ${resto} más en la página_` : ''), total: r.totalLibres };
+    return { texto: conTreboles(r.libres) + (resto > 0 ? `\n_…y ${resto} más en la página_` : ''), total: r.totalLibres };
   }
   const todos = Array.from({ length: 10 ** cifras }, (_, i) => String(i).padStart(cifras, '0'));
   const occ = await reservas.ocupacionNumeros(pool, rifa, todos);
   const libres = todos.filter((n) => occ[n].disponible);
   if (!libres.length) return { texto: agotado, total: 0 };
-  const filas = [];
-  for (let i = 0; i < libres.length; i += 10) filas.push(libres.slice(i, i + 10).join('  '));
-  return { texto: filas.join('\n'), total: libres.length };
+  return { texto: conTreboles(libres), total: libres.length };
 }
 const textoDisponibles = async (rifaId) => (await disponiblesDe(rifaId)).texto;
 

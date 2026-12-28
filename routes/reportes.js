@@ -166,4 +166,57 @@ router.get('/porcentaje-ventas', authMiddleware, async (req, res) => {
   }
 });
 
+// ── GET /api/reportes/ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD[&rifa_id=] ──
+// Ventas entre dos fechas, por día de Venezuela (la base guarda la hora en UTC).
+// Cada moneda va aparte: no se mezclan pesos con dólares. Lo usa el asistente del panel.
+router.get('/ventas', authMiddleware, soloDueno, async (req, res) => {
+  const { desde, hasta, rifa_id } = req.query;
+  const esFecha = (f) => /^\d{4}-\d{2}-\d{2}$/.test(String(f || '')) && !Number.isNaN(new Date(`${f}T00:00:00Z`).getTime());
+  if (!esFecha(desde) || !esFecha(hasta) || desde > hasta) return res.status(400).json({ error: 'Indica desde y hasta (AAAA-MM-DD)' });
+  if (rifa_id && !/^[0-9a-f-]{36}$/i.test(String(rifa_id))) return res.status(400).json({ error: 'Rifa inválida' });
+  const DIA = (campo) => `(${campo}::timestamptz AT TIME ZONE 'America/Caracas')::date`;
+  try {
+    const params = [desde, hasta, rifa_id || null];
+    const [ventas, sinVenta] = await Promise.all([
+      pool.query(`
+        SELECT ${DIA('v.created_at')}::text AS dia, r.nombre AS rifa, r.moneda,
+               CASE WHEN v.origen IN ('web', 'whatsapp') THEN v.origen
+                    WHEN v.observacion LIKE 'Compra online%' THEN 'web'
+                    WHEN v.observacion LIKE 'Compra por WhatsApp%' THEN 'whatsapp'
+                    WHEN u.rol = 'dueno' THEN 'venta directa' ELSE 'vendedor' END AS canal,
+               COUNT(*)::int AS numeros, SUM(v.precio_venta)::float AS monto
+          FROM ventas v JOIN rifas r ON r.id = v.rifa_id LEFT JOIN users u ON u.id = v.vendedor_id
+         WHERE ${DIA('v.created_at')} BETWEEN $1::date AND $2::date AND ($3::uuid IS NULL OR v.rifa_id = $3::uuid)
+         GROUP BY 1, r.id, r.nombre, r.moneda, 4`, params),
+      // Aprobadas sin fila en ventas: ventas rápidas del panel, o ventas anuladas en Historial
+      pool.query(`
+        SELECT COUNT(*)::int AS n FROM reservas_cliente rc
+         WHERE rc.estado = 'aprobado' AND ${DIA('rc.updated_at')} BETWEEN $1::date AND $2::date AND ($3::uuid IS NULL OR rc.rifa_id = $3::uuid)
+           AND NOT EXISTS (SELECT 1 FROM ventas v WHERE v.reserva_id = rc.id)`, params),
+    ]);
+    const sumar = (claves) => {
+      const m = new Map();
+      for (const f of ventas.rows) {
+        const k = claves.map((c) => f[c]).join('|');
+        const x = m.get(k) || { ...Object.fromEntries(claves.map((c) => [c, f[c]])), numeros: 0, monto: 0 };
+        x.numeros += f.numeros; x.monto = Math.round((x.monto + f.monto) * 100) / 100;
+        m.set(k, x);
+      }
+      return [...m.values()];
+    };
+    res.json({
+      desde, hasta,
+      total_numeros: ventas.rows.reduce((s, f) => s + f.numeros, 0),
+      totales: sumar(['moneda']),
+      por_rifa: sumar(['rifa', 'moneda']).sort((a, b) => b.numeros - a.numeros).slice(0, 50),
+      por_canal: sumar(['canal', 'moneda']),
+      por_dia: sumar(['dia', 'moneda']).sort((a, b) => b.dia.localeCompare(a.dia)).slice(0, 62),
+      aprobadas_sin_venta_registrada: sinVenta.rows[0].n,
+    });
+  } catch (err) {
+    console.error('Error en reporte de ventas:', err);
+    res.status(500).json({ error: 'Error del servidor' });
+  }
+});
+
 module.exports = router;

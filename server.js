@@ -82,6 +82,7 @@ app.use("/api/talonarios", require("./routes/talonarios"));
 app.use("/api/clientes", require("./routes/clientes"));   // cartera de clientes (difusión por tandas)
 app.use("/api/plan", require("./routes/plan"));           // plan contratado: límites de envíos masivos
 app.use("/api/wa-chat", require("./routes/wa-chat"));      // panel de chats en tiempo real + bot/IA
+app.use("/api/assistant", require("./routes/assistant"));  // asistente de IA por voz del panel (solo el dueño)
 
 // ── WhatsApp Business ──────────────────────────────────────
 // IMPORTANTE: el webhook de Meta (GET verificación) debe estar

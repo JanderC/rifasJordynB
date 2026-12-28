@@ -460,7 +460,7 @@ const BORRADORES = [
           avisos: [...avisos, 'Revisa que el dinero haya llegado: se registra la venta y le llega el ticket por WhatsApp.'],
           comprobante_url: /^https:\/\//.test(r.comprobante_base64 || '') ? r.comprobante_base64 : null,
           // Las fotos del ticket las genera el panel al confirmar (igual que en Reservas)
-          ticket: { rifa_id: r.rifa_id, referencia: r.id.slice(0, 8), numeros },
+          ticket: { rifa_id: r.rifa_id, referencia: r.id.slice(0, 8), numeros, cliente: { nombre: r.nombre_cliente, telefono: r.telefono || null } },
         },
         calls: [{ method: 'POST', path: `/api/baileys/reservas/${r.id}/confirmar`, body: { nota: '', ticketUrls: [], tickets: [], mensajeTexto: 'Pago confirmado' } }],
         firma: g.map((x) => x.id).sort(),

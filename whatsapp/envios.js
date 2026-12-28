@@ -358,6 +358,13 @@ async function enviar(envio, ab) {
           await mandar(envio.jid, imgs[i], textoTicket(envio, i, imgs.length, textos), { autor: 'sistema', prioridad: envio.frio ? 'bot' : 'humano' });
           if (i < imgs.length - 1) await sleep(azar(1200, 2800));
         }
+        // Números que se aprobaron sin foto (van al final de la lista): que al menos salgan en texto
+        const sinFoto = envio.tipo === 'ticket' ? (envio.numeros || []).slice(imgs.length) : [];
+        if (sinFoto.length) {
+          await sleep(azar(1200, 2800));
+          await t.enviarTexto(envio.jid, `🎟️ *${envio.rifa}* · ${sinFoto.join(', ')}`, { autor: 'sistema' })
+            .catch((e) => console.error('⚠️ [Envíos] Números sin foto:', e.message));   // no repetir las fotos por esto
+        }
       } catch (e) {
         // La imagen no se pudo descargar (p. ej. Cloudinary caído): el mensaje a vendedores sale solo con el texto
         if (!(envio.tipo === 'numeros_vendedor' && envio.nota && /video ya no está|fetch stream|Failed to fetch|40[13]|disabled|ECONN|ETIMEDOUT/i.test(e.message))) throw e;

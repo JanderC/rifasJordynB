@@ -18,8 +18,8 @@ const uploadMemoria = multer({
 });
 
 /* ── POST /api/upload/ticket ───────────────────────────────
-   Sube un ticket generado (PNG) a Cloudinary y devuelve su URL pública.
-   Form-data: campo "ticket" con el archivo PNG del ticket.
+   Sube un ticket generado (JPG) a Cloudinary y devuelve su URL pública.
+   Form-data: campo "ticket" con la imagen del ticket.
    Devuelve: { ok, url }
    No requiere ser dueño — cualquier usuario logueado puede usarlo.
 ────────────────────────────────────────────────────────────*/
@@ -38,7 +38,7 @@ router.post(
         const stream = cloudinary.uploader.upload_stream(
           {
             folder:   'rifas-jordyn/tickets',
-            format:   'png',
+            format:   'jpg',
             // Los tickets son temporales — Cloudinary los puede limpiar con reglas de tag
             tags:     ['ticket', 'rifas-jordyn'],
             // Transformación opcional: asegura calidad alta

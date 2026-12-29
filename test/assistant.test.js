@@ -385,6 +385,20 @@ describe('conversación', () => {
     assert.notEqual(otra.conversationId, mia.conversationId);
     assert.equal(ia.pedidos[0].messages.length, 1);
   });
+  test('con clave de OpenRouter: otra dirección, su nombre de modelo y solo Anthropic', async () => {
+    process.env.ASSISTANT_OPENROUTER_API_KEY = 'sk-or-v1-prueba';
+    try {
+      const c = agent.crearCliente();
+      assert.deepEqual([c.baseURL, c.apiKey, c.authToken], ['https://openrouter.ai/api', null, 'sk-or-v1-prueba']);
+      const ia = iaFalsa([dice('hola')]);
+      await hablar(ia);
+      const p = ia.pedidos[0];
+      assert.deepEqual([p.model, p.provider, p.fallbacks, p.betas], ['anthropic/claude-sonnet-5.6', { only: ['anthropic'] }, undefined, undefined]);
+      process.env.ASSISTANT_MODEL = 'anthropic/claude-opus-5.6';
+      assert.equal(agent.MODELO(), 'anthropic/claude-opus-5.6');
+    } finally { delete process.env.ASSISTANT_OPENROUTER_API_KEY; delete process.env.ASSISTANT_MODEL; }
+    assert.equal(agent.MODELO(), 'claude-sonnet-5-6');
+  });
   test('errores de la IA en palabras sencillas y sin repetir la clave', () => {
     const Anthropic = require('@anthropic-ai/sdk');
     const e = (s, type, message) => Anthropic.APIError.generate(s, { type: 'error', error: { type, message } }, message, new Headers());

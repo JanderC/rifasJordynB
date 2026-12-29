@@ -17,9 +17,21 @@ const MAX_TURNOS = 40;         // mensajes por conversación
 const TTL_MS = 3 * 3600000;    // una conversación sin uso se olvida
 const MAX_TOKENS = 8000;       // el razonamiento interno también cuenta aquí
 
-const MODELO = () => process.env.ASSISTANT_MODEL || 'claude-sonnet-5-6';
 // Clave propia: con ANTHROPIC_API_KEY, whatsapp/ia.js pasaría a leer los comprobantes con Claude (de pago)
-const CLAVE = () => (process.env.ASSISTANT_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY || '').trim();
+// (por lo mismo, la de OpenRouter tampoco usa OPENROUTER_API_KEY).
+const CLAVE = () => (process.env.ASSISTANT_OPENROUTER_API_KEY || process.env.ASSISTANT_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY || '').trim();
+// Las claves de OpenRouter empiezan por sk-or-: mismo Claude y mismo formato, otra dirección y otro cobro
+const porOpenRouter = () => CLAVE().startsWith('sk-or-');
+function MODELO() {
+  const m = (process.env.ASSISTANT_MODEL || '').trim() || 'claude-sonnet-5-6';
+  // En OpenRouter se llama anthropic/claude-sonnet-5.6
+  return porOpenRouter() && !m.includes('/') ? `anthropic/${m.replace(/-(\d+)-(\d+)$/, '-$1.$2')}` : m;
+}
+// OpenRouter: solo servidores de Anthropic (el razonamiento firmado de un turno no sirve en otro proveedor).
+// El respaldo automático de Anthropic no existe allá.
+const opcionesProveedor = () => (porOpenRouter()
+  ? { provider: { only: ['anthropic'] } }
+  : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
 
 class ErrorAmable extends Error {}
 
@@ -93,7 +105,7 @@ function mensajeDeError(e) {
   if (e instanceof Anthropic.APIUserAbortError || e?.name === 'AbortError') return 'Mensaje cancelado.';
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return 'La clave de la IA no es válida o no tiene permiso. Revísala en Railway.';
   if (e instanceof Anthropic.APIError && (e.status === 402 || e.error?.error?.type === 'billing_error' || /credit balance/i.test(e.message || ''))) {
-    return 'Se acabaron los créditos de la IA. Recarga en platform.claude.com para seguir usando el asistente.';
+    return `Se acabaron los créditos de la IA. Recarga en ${porOpenRouter() ? 'openrouter.ai' : 'platform.claude.com'} para seguir usando el asistente.`;
   }
   if (e instanceof Anthropic.RateLimitError) return 'La IA está recibiendo muchas consultas. Espera un minuto e intenta de nuevo.';
   if (e instanceof Anthropic.APIConnectionError) return 'No pude conectarme con la IA. Intenta de nuevo.';
@@ -101,7 +113,10 @@ function mensajeDeError(e) {
   return 'No pude responder esta vez. Intenta de nuevo.';
 }
 
-const crearCliente = () => new Anthropic({ apiKey: CLAVE(), authToken: null, maxRetries: 2, timeout: 120000 });
+const crearCliente = () => new Anthropic({
+  ...(porOpenRouter() ? { baseURL: 'https://openrouter.ai/api', apiKey: null, authToken: CLAVE() } : { apiKey: CLAVE(), authToken: null }),
+  maxRetries: 2, timeout: 120000,
+});
 
 // Una llamada a Claude. Si la entrada de una herramienta llegó dañada (JSON) o se cortó
 // la conexión antes de decir nada, se repite; los errores de la API suben tal cual.
@@ -111,7 +126,7 @@ async function pedir({ cliente, conv, mensajes, onText, signal }) {
     try {
       const stream = cliente.beta.messages.stream({
         model: MODELO(), max_tokens: MAX_TOKENS,
-        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        ...opcionesProveedor(),
         output_config: { effort: 'medium' },
         cache_control: { type: 'ephemeral' },
         system: conv.sistema, tools: apiTools(), messages: mensajes,
@@ -206,4 +221,4 @@ async function chat({ user, auth, message, conversationId, voice = false, limite
   }
 }
 
-module.exports = { chat, mensajeDeError, ErrorAmable, MODELO, configurado: () => !!CLAVE(), REGLAS, VOZ, MAX_PASOS, MAX_TURNOS };
+module.exports = { chat, mensajeDeError, ErrorAmable, MODELO, configurado: () => !!CLAVE(), crearCliente, REGLAS, VOZ, MAX_PASOS, MAX_TURNOS };

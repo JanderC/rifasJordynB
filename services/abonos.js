@@ -101,7 +101,7 @@ async function aprobar(id, { monto = null, nota = null } = {}) {
     }
     await client.query('COMMIT');
     const info = { abono, completo, abonado, saldo, total: antes.total, numeros: antes.numeros, rifa: antes.rifa, limite: antes.limite, jid: antes.jid };
-    bus.emit('abono:aprobado', info);   // el bot le confirma al cliente y le dice cuánto falta
+    bus.emit('abono:aprobado', info);   // deja la nota en el chat del panel (al cliente no se le escribe)
     return { ok: true, ...info };
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
   finally { client.release(); }

@@ -500,7 +500,7 @@ const BORRADORES = [
         summary: `Confirmar el abono de ${a.nombre_cliente} por ${dinero(valor, a.moneda)} (${a.rifa_nombre})`,
         details: {
           filas: [fila('Cliente', a.nombre_cliente), fila('Rifa', a.rifa_nombre), fila('Números', a.numeros.join(', ')), fila('Abono', dinero(valor, a.moneda)), fila('Le quedaría debiendo', dinero(queda, a.moneda))],
-          avisos: [queda <= 0 ? 'Con esto completa el pago: pasa a Pendientes para aprobarlo y mandar el ticket.' : 'Se le avisa al cliente cuánto le falta.'],
+          avisos: [queda <= 0 ? 'Con esto completa el pago: pasa a Pendientes para aprobarlo y mandar el ticket.' : 'Al cliente no se le manda mensaje por el abono.'],
           comprobante_url: /^https:\/\//.test(a.comprobante_url || '') ? a.comprobante_url : null,
         },
         calls: [{ method: 'PUT', path: `/api/publico/admin/abonos/${p.abono_id}`, body: { accion: 'aprobar', monto: valor } }],
@@ -522,7 +522,7 @@ const BORRADORES = [
         summary: `Registrar abono de ${filas[0].nombre_cliente} por ${dinero(p.monto, rifa.moneda)} (${rifa.nombre})`,
         details: {
           filas: [fila('Cliente', filas[0].nombre_cliente), fila('Rifa', rifa.nombre), fila('Números', g.map((x) => num(x.numero)).join(', ')), fila('Abono', dinero(p.monto, rifa.moneda)), fila('Método', p.metodo_pago), fila('Le quedaría debiendo', dinero(queda, rifa.moneda))],
-          avisos: [queda <= 0 ? 'Con esto completa el pago: pasa a Pendientes para aprobarlo y mandar el ticket.' : 'Se le avisa al cliente cuánto le falta.'],
+          avisos: [queda <= 0 ? 'Con esto completa el pago: pasa a Pendientes para aprobarlo y mandar el ticket.' : 'Al cliente no se le manda mensaje por el abono.'],
         },
         calls: [{ method: 'POST', path: '/api/publico/admin/abonos', body: { ids: g.map((x) => x.id), monto: p.monto, metodo_pago: p.metodo_pago, nota: 'Abono recibido directamente' } }],
       };

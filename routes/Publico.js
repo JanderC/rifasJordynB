@@ -546,7 +546,7 @@ router.post('/apartados/pagar', async (req, res) => {
       return res.json({
         ok: true, abono: true, id: a.id, monto, restante, numeros: grupo.numeros,
         mensaje: restante > 0
-          ? `¡Abono recibido! Apenas lo verifiquemos te confirmamos por WhatsApp. Te quedarían ${fmtEnMoneda(restante, grupo.rifa.moneda)} por pagar antes del ${opciones.fmtLimite(grupo.limite)}.`
+          ? `¡Abono recibido! Apenas lo verifiquemos lo verás en «Apartados», en esta página. Te quedarían ${fmtEnMoneda(restante, grupo.rifa.moneda)} por pagar antes del ${opciones.fmtLimite(grupo.limite)}.`
           : '¡Comprobante recibido! Con este pago completas el total. Apenas lo verifiquemos te llega tu ticket por WhatsApp.',
       });
     }

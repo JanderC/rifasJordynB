@@ -1208,7 +1208,7 @@ async function procesarComprobante(jid, chat, imagen, cfg, { silencioso = false,
         });
         if (!silencioso) {
           await responder(jid, (restante > 0
-            ? `Recibí tu abono de *${fmtMonto(monto, cfg, ec.moneda)}* ✅\n\nApenas lo verifiquemos te confirmo. Te quedarían ${fmtMonto(restante, cfg, ec.moneda)} por pagar hasta el ${opciones.fmtLimite(g.limite)}.`
+            ? `Recibí tu abono de *${fmtMonto(monto, cfg, ec.moneda)}* ✅\n\nLo vamos a verificar. Te quedarían ${fmtMonto(restante, cfg, ec.moneda)} por pagar hasta el ${opciones.fmtLimite(g.limite)}.`
             : `Recibí tu comprobante ✅ Con este pago completas el total.\n\nApenas lo verifiquemos te llega tu ticket por aquí.`) + (faltaPagador ? PREGUNTA_PAGADOR : ''), cfg);
         }
         return { ok: true, abono: true, numeros: g.numeros, rifa: ec.rifa_nombre, conflictos: [] };
@@ -1366,11 +1366,7 @@ bus.on('abono:aprobado', async (info) => {
         await recordatorios.vincularApartados(jid, chat).catch(() => {});
       }
     }
-    if (!transporte?.conectado() || info.abono.origen === 'panel' && !chat) return;
-    const primer = String(info.abono.nombre_cliente || '').split(' ')[0];
-    await responder(jid, info.completo
-      ? `${primer ? `${primer}, c` : 'C'}onfirmamos tu pago de *${fmtMonto(info.abono.monto, cfg, info.rifa?.moneda)}* ✅ Con eso completaste ${info.numeros.length > 1 ? 'los números' : 'el número'} ${info.numeros.join(', ')} de ${info.rifa.nombre}.\n\nEn un momento te llega tu ticket por aquí 🎟️`
-      : `${primer ? `${primer}, c` : 'C'}onfirmamos tu abono de *${fmtMonto(info.abono.monto, cfg, info.rifa?.moneda)}* ✅\n\nLlevas abonado ${fmtMonto(info.abonado, cfg, info.rifa?.moneda)} de ${fmtMonto(info.total, cfg, info.rifa?.moneda)}. Te faltan *${fmtMonto(info.saldo, cfg, info.rifa?.moneda)}*${info.limite ? ` y tienes hasta el ${opciones.fmtLimite(info.limite)}` : ''}.`, cfg);
+    // Al cliente no se le escribe (lo pidió Jordyn): ve su abono en la página y el ticket le llega al aprobar el pago
   } catch (e) { console.error('❌ [Bot] aviso de abono:', e.message); }
 });
 

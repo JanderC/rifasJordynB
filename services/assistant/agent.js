@@ -27,10 +27,10 @@ function MODELO() {
   // En OpenRouter se llama anthropic/claude-sonnet-5.6
   return porOpenRouter() && !m.includes('/') ? `anthropic/${m.replace(/-(\d+)-(\d+)$/, '-$1.$2')}` : m;
 }
-// OpenRouter: solo servidores de Anthropic (el razonamiento firmado de un turno no sirve en otro proveedor).
-// El respaldo automático de Anthropic no existe allá.
+// OpenRouter: Claude solo en servidores de Anthropic (el razonamiento firmado de un turno no sirve en otro
+// proveedor); los demás modelos, donde los haya. El respaldo automático de Anthropic no existe allá.
 const opcionesProveedor = () => (porOpenRouter()
-  ? { provider: { only: ['anthropic'] } }
+  ? (MODELO().startsWith('anthropic/') ? { provider: { only: ['anthropic'] } } : {})
   : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
 
 class ErrorAmable extends Error {}

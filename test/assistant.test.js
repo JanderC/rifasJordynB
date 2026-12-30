@@ -396,6 +396,10 @@ describe('conversación', () => {
       assert.deepEqual([p.model, p.provider, p.fallbacks, p.betas], ['anthropic/claude-sonnet-5.6', { only: ['anthropic'] }, undefined, undefined]);
       process.env.ASSISTANT_MODEL = 'anthropic/claude-opus-5.6';
       assert.equal(agent.MODELO(), 'anthropic/claude-opus-5.6');
+      process.env.ASSISTANT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
+      const otra = iaFalsa([dice('hola')]);
+      await hablar(otra);
+      assert.deepEqual([otra.pedidos[0].model, otra.pedidos[0].provider, otra.pedidos[0].betas], ['nvidia/nemotron-3-ultra-550b-a55b:free', undefined, undefined]);
     } finally { delete process.env.ASSISTANT_OPENROUTER_API_KEY; delete process.env.ASSISTANT_MODEL; }
     assert.equal(agent.MODELO(), 'claude-sonnet-5-6');
   });
